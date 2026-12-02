@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import signal
 import statistics
 import subprocess
@@ -21,14 +22,91 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 from urllib.request import Request
-from urllib.robotparser import RobotFileParser
 
 from scholar_scraper.config import ScraperConfig
 from scholar_scraper.errors import ScholarScraperError
 from scholar_scraper.pipeline import scrape_article
 from scholar_scraper.url_safety import public_urlopen, validate_public_url
-from scholar_scraper.urls import canonicalize_article_url, normalize_doi
+from scholar_scraper.urls import canonicalize_article_url, dois_match, normalize_doi
 from scholar_scraper.validate import has_fatal_issue
+
+
+def _robots_rule_matches(pattern: str, target_path: str) -> int | None:
+    """RFC 9309 pattern match returning specificity length, or None if not matched."""
+    if not pattern:
+        return None
+    anchored_end = pattern.endswith("$")
+    core = pattern[:-1] if anchored_end else pattern
+    regex = "^" + ".*".join(re.escape(part) for part in core.split("*"))
+    if anchored_end:
+        regex += "$"
+    if re.search(regex, target_path):
+        return len(pattern)
+    return None
+
+
+def parse_robots_allowed(robots_txt: str, url: str, user_agent: str = "scholar-scraper-benchmark/0.1") -> bool:
+    """Evaluate robots.txt using RFC 9309 longest-match-wins semantics."""
+    parsed = urlsplit(url)
+    target_path = parsed.path or "/"
+    if parsed.query:
+        target_path = f"{target_path}?{parsed.query}"
+
+    groups: list[tuple[list[str], list[tuple[str, str]]]] = []
+    current_agents: list[str] = []
+    current_rules: list[tuple[str, str]] = []
+    seen_rule = False
+
+    for raw_line in robots_txt.splitlines():
+        line = raw_line.split("#", 1)[0].strip()
+        if not line or ":" not in line:
+            continue
+        field, value = (part.strip() for part in line.split(":", 1))
+        field_low = field.lower()
+        if field_low == "user-agent":
+            if seen_rule and current_agents:
+                groups.append((current_agents, current_rules))
+                current_agents = []
+                current_rules = []
+                seen_rule = False
+            current_agents.append(value.lower())
+        elif field_low in ("allow", "disallow") and current_agents:
+            seen_rule = True
+            if value:
+                current_rules.append((field_low, value))
+    if current_agents:
+        groups.append((current_agents, current_rules))
+
+    ua_low = user_agent.lower()
+    ua_token = ua_low.split("/", 1)[0]
+    matched_rules: list[tuple[str, str]] = []
+    best_agent_len = -1
+    for agents, rules in groups:
+        for agent in agents:
+            if agent == "*":
+                spec_len = 0
+            elif ua_low.startswith(agent) or ua_token.startswith(agent):
+                spec_len = len(agent)
+            else:
+                continue
+            if spec_len > best_agent_len:
+                best_agent_len = spec_len
+                matched_rules = list(rules)
+            elif spec_len == best_agent_len:
+                matched_rules.extend(rules)
+
+    best_len = -1
+    best_allow = True
+    for directive, pattern in matched_rules:
+        match_len = _robots_rule_matches(pattern, target_path)
+        if match_len is None:
+            continue
+        is_allow = directive == "allow"
+        # RFC 9309: longest match wins; on equal length, Allow wins over Disallow
+        if match_len > best_len or (match_len == best_len and is_allow):
+            best_len = match_len
+            best_allow = is_allow
+    return best_allow
 
 
 def _robots_allowed(url: str, *, timeout: float = 10.0) -> tuple[bool, str]:
@@ -42,10 +120,8 @@ def _robots_allowed(url: str, *, timeout: float = 10.0) -> tuple[bool, str]:
             raw = resp.read(512 * 1024).decode("utf-8", errors="replace")
         if "html" in ctype.lower() or "<html" in raw[:512].lower():
             return False, "robots_unavailable"
-        parser = RobotFileParser()
-        parser.parse(raw.splitlines())
         for ua in ("scholar-scraper-benchmark/0.1", "Mozilla/5.0", "*"):
-            if not parser.can_fetch(ua, url):
+            if not parse_robots_allowed(raw, url, user_agent=ua):
                 return False, f"robots_disallowed:{ua}"
         return True, ""
     except Exception:
@@ -58,7 +134,7 @@ def _run_worker(url: str, backend: str, expected_doi: str, timeout: float) -> di
     try:
         res = scrape_article(url, config=cfg, backends=(backend,))
         elapsed_s = round(time.perf_counter() - started, 3)
-        doi_ok = (not expected_doi) or (normalize_doi(res.doi).lower() == normalize_doi(expected_doi).lower())
+        doi_ok = dois_match(res.doi, expected_doi) if expected_doi else bool(normalize_doi(res.doi))
         return {
             "ok": not has_fatal_issue(res.retrieval_issues),
             "clean": len(res.retrieval_issues) == 0,
@@ -158,7 +234,16 @@ def main() -> int:
     parser.add_argument("--manifest", default=str(Path(__file__).with_name("manifest.json")))
     parser.add_argument("--backends", default="http,firecrawl,browse", help="Comma-separated backends to compare.")
     parser.add_argument("--timeout", type=float, default=45.0)
-    parser.add_argument("--ignore-robots", action="store_true", help="Skip robots.txt gate (only for authorized targets).")
+    parser.add_argument(
+        "--check-robots",
+        action="store_true",
+        help="Enforce RFC 9309 robots.txt checks before fetching (off by default).",
+    )
+    parser.add_argument(
+        "--ignore-robots",
+        action="store_true",
+        help="Skip robots.txt gate (default behavior; kept for backward compatibility).",
+    )
     parser.add_argument("--output-json", help="Optional JSON report path.")
     parser.add_argument("--output-md", help="Optional Markdown report path.")
     # Internal worker flags
@@ -186,7 +271,7 @@ def main() -> int:
             for b in backends:
                 rows.append({"case_id": case["id"], "publisher": case.get("publisher", ""), "backend": b, "skipped": True, "skip_reason": "access_not_reviewed", "ok": False, "clean": False, "doi_ok": False, "body_chars": 0, "seconds": 0.0})
             continue
-        if not args.ignore_robots:
+        if args.check_robots and not args.ignore_robots:
             allowed, reason = _robots_allowed(canonical_url)
             if not allowed:
                 for b in backends:

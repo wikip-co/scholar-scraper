@@ -1,46 +1,88 @@
 {
-  "description": "Curated multi-publisher benchmark manifest for head-to-head fetch backend comparison.",
+  "description": "Real multi-publisher article sample drawn from the Google Scholar alerts backlog database (12 major academic publishers).",
   "cases": [
     {
-      "id": "open-pmc",
+      "id": "backlog-pmc",
       "publisher": "PMC",
-      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC3011127/",
-      "expected_doi": "10.1371/journal.pone.0015737",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC13400019/",
+      "expected_doi": "",
       "access_reviewed": true
     },
     {
-      "id": "open-mdpi",
-      "publisher": "MDPI",
-      "url": "https://www.mdpi.com/2072-6643/12/4/1181",
-      "expected_doi": "10.3390/nu12041181",
+      "id": "backlog-sciencedirect",
+      "publisher": "ScienceDirect",
+      "url": "https://www.sciencedirect.com/science/article/pii/S0261561425001414",
+      "expected_doi": "",
       "access_reviewed": true
     },
     {
-      "id": "open-frontiers",
-      "publisher": "Frontiers",
-      "url": "https://www.frontiersin.org/articles/10.3389/fnut.2020.00050/full",
-      "expected_doi": "10.3389/fnut.2020.00050",
-      "access_reviewed": true
-    },
-    {
-      "id": "open-nature",
-      "publisher": "Nature",
-      "url": "https://www.nature.com/articles/s41598-020-61108-w",
-      "expected_doi": "10.1038/s41598-020-61108-w",
-      "access_reviewed": true
-    },
-    {
-      "id": "wiley-pdfdirect",
-      "publisher": "Wiley",
-      "url": "https://onlinelibrary.wiley.com/doi/pdfdirect/10.1002/ptr.7777",
-      "expected_doi": "10.1002/ptr.7777",
-      "access_reviewed": true
-    },
-    {
-      "id": "springer-open",
+      "id": "backlog-springer",
       "publisher": "Springer",
-      "url": "https://link.springer.com/article/10.1186/s12937-020-00547-9",
-      "expected_doi": "10.1186/s12937-020-00547-9",
+      "url": "https://link.springer.com/article/10.1186/s13287-025-04432-0",
+      "expected_doi": "10.1186/s13287-025-04432-0",
+      "access_reviewed": true
+    },
+    {
+      "id": "backlog-mdpi",
+      "publisher": "MDPI",
+      "url": "https://www.mdpi.com/1999-4923/18/12/1543",
+      "expected_doi": "",
+      "access_reviewed": true
+    },
+    {
+      "id": "backlog-tandf",
+      "publisher": "Taylor & Francis",
+      "url": "https://www.tandfonline.com/doi/full/10.1080/17582024.2025.2563489",
+      "expected_doi": "10.1080/17582024.2025.2563489",
+      "access_reviewed": true
+    },
+    {
+      "id": "backlog-wiley",
+      "publisher": "Wiley",
+      "url": "https://onlinelibrary.wiley.com/doi/abs/10.1002/ptr.70238",
+      "expected_doi": "10.1002/ptr.70238",
+      "access_reviewed": true
+    },
+    {
+      "id": "backlog-nature",
+      "publisher": "Nature",
+      "url": "https://www.nature.com/articles/s41598-025-14701-w",
+      "expected_doi": "10.1038/s41598-025-14701-w",
+      "access_reviewed": true
+    },
+    {
+      "id": "backlog-acs",
+      "publisher": "ACS",
+      "url": "https://pubs.acs.org/doi/abs/10.1021/acs.jafc.4c11942",
+      "expected_doi": "10.1021/acs.jafc.4c11942",
+      "access_reviewed": true
+    },
+    {
+      "id": "backlog-oup",
+      "publisher": "Oxford Academic",
+      "url": "https://academic.oup.com/stcltm/article/15/2/szaf078/8440930",
+      "expected_doi": "",
+      "access_reviewed": true
+    },
+    {
+      "id": "backlog-frontiers",
+      "publisher": "Frontiers",
+      "url": "https://www.frontiersin.org/journals/cardiovascular-medicine/articles/10.3389/fcvm.2026.2044996/full",
+      "expected_doi": "10.3389/fcvm.2026.2044996",
+      "access_reviewed": true
+    },
+    {
+      "id": "backlog-sage",
+      "publisher": "SAGE",
+      "url": "https://journals.sagepub.com/doi/full/10.1177/25151355251387927",
+      "expected_doi": "10.1177/25151355251387927",
+      "access_reviewed": true
+    },
+    {
+      "id": "backlog-pubmed",
+      "publisher": "PubMed",
+      "url": "https://pubmed.ncbi.nlm.nih.gov/43100077/",
+      "expected_doi": "",
       "access_reviewed": true
     }
   ]
