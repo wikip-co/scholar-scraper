@@ -1,0 +1,71 @@
+from __future__ import annotations
+
+from unittest.mock import patch
+
+from scholar_scraper.config import ScraperConfig
+from scholar_scraper.enrich import enrich_scrape_result
+from scholar_scraper.models import ScrapeResult
+
+
+def test_enrich_detects_doi_title_mismatch() -> None:
+    res = ScrapeResult(
+        requested_url="https://example.org/article",
+        canonical_url="https://example.org/article",
+        url="https://example.org/article",
+        retrieval_backend="http",
+        title="Completely Different Nutrition Paper on Magnesium",
+        doi="10.1000/wrong-doi",
+        body_markdown="x" * 1200,
+    )
+    cfg = ScraperConfig(enrich=True)
+    with patch(
+        "scholar_scraper.enrich.fetch_crossref_metadata",
+        return_value={"doi": "10.1000/wrong-doi", "title": "Quantum Chromodynamics in Lattice Gauge Theory"},
+    ):
+        enrich_scrape_result(res, config=cfg)
+
+    assert "doi_title_mismatch" in res.retrieval_issues
+
+
+def test_enrich_fills_missing_metadata_and_skips_on_fatal() -> None:
+    res = ScrapeResult(
+        requested_url="https://example.org/article",
+        canonical_url="https://example.org/article",
+        url="https://example.org/article",
+        retrieval_backend="http",
+        title="Polyphenols and Endothelial Function",
+        doi="10.1000/good",
+        body_markdown="x" * 1200,
+    )
+    cfg = ScraperConfig(enrich=True, unpaywall_email="ops@example.org")
+    with (
+        patch(
+            "scholar_scraper.enrich.fetch_crossref_metadata",
+            return_value={
+                "doi": "10.1000/good",
+                "title": "Polyphenols and Endothelial Function",
+                "authors": ["Alice Researcher"],
+                "journal": "Journal of Nutrition",
+                "pub_date": "2024-05-01",
+                "abstract": "Detailed randomized controlled trial abstract exceeding 120 characters for testing enrichment merge.",
+            },
+        ),
+        patch(
+            "scholar_scraper.enrich.fetch_pubmed_metadata",
+            return_value={"pmid": "12345678", "publication_types": ["Randomized Controlled Trial"]},
+        ),
+        patch(
+            "scholar_scraper.enrich.fetch_unpaywall_metadata",
+            return_value={
+                "is_open_access": True,
+                "url_for_pdf": "https://oa.example.org/good.pdf",
+                "oa_pdf_urls": ["https://oa.example.org/good.pdf"],
+            },
+        ),
+    ):
+        enrich_scrape_result(res, config=cfg)
+
+    assert res.authors == ["Alice Researcher"]
+    assert res.pmid == "12345678"
+    assert res.publication_types == ["Randomized Controlled Trial"]
+    assert res.citation_pdf_url == "https://oa.example.org/good.pdf"

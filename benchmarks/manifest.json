@@ -1,0 +1,47 @@
+{
+  "description": "Curated multi-publisher benchmark manifest for head-to-head fetch backend comparison.",
+  "cases": [
+    {
+      "id": "open-pmc",
+      "publisher": "PMC",
+      "url": "https://pmc.ncbi.nlm.nih.gov/articles/PMC3011127/",
+      "expected_doi": "10.1371/journal.pone.0015737",
+      "access_reviewed": true
+    },
+    {
+      "id": "open-mdpi",
+      "publisher": "MDPI",
+      "url": "https://www.mdpi.com/2072-6643/12/4/1181",
+      "expected_doi": "10.3390/nu12041181",
+      "access_reviewed": true
+    },
+    {
+      "id": "open-frontiers",
+      "publisher": "Frontiers",
+      "url": "https://www.frontiersin.org/articles/10.3389/fnut.2020.00050/full",
+      "expected_doi": "10.3389/fnut.2020.00050",
+      "access_reviewed": true
+    },
+    {
+      "id": "open-nature",
+      "publisher": "Nature",
+      "url": "https://www.nature.com/articles/s41598-020-61108-w",
+      "expected_doi": "10.1038/s41598-020-61108-w",
+      "access_reviewed": true
+    },
+    {
+      "id": "wiley-pdfdirect",
+      "publisher": "Wiley",
+      "url": "https://onlinelibrary.wiley.com/doi/pdfdirect/10.1002/ptr.7777",
+      "expected_doi": "10.1002/ptr.7777",
+      "access_reviewed": true
+    },
+    {
+      "id": "springer-open",
+      "publisher": "Springer",
+      "url": "https://link.springer.com/article/10.1186/s12937-020-00547-9",
+      "expected_doi": "10.1186/s12937-020-00547-9",
+      "access_reviewed": true
+    }
+  ]
+}

@@ -1,0 +1,168 @@
+"""Publisher URL canonicalization (PDF-gate rewrites) and identifier extraction."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+from urllib.parse import unquote, urlsplit, urlunsplit
+
+DOI_RE = re.compile(r"\b(10\.\d{4,9}/[-._;()/:A-Za-z0-9]+)\b")
+PMID_URL_RE = re.compile(r"pubmed\.ncbi\.nlm\.nih\.gov/(\d{5,9})(?:/|$)", re.IGNORECASE)
+PMC_URL_RE = re.compile(r"/articles/(PMC\d+)", re.IGNORECASE)
+
+
+def normalize_doi(raw: str | None) -> str:
+    if not raw:
+        return ""
+    cleaned = unquote(raw.strip())
+    cleaned = re.sub(r"^https?://(?:dx\.)?doi\.org/", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"^doi:\s*", "", cleaned, flags=re.IGNORECASE)
+    match = DOI_RE.search(cleaned)
+    if not match:
+        return ""
+    return match.group(1).rstrip(".,;)]}")
+
+
+def extract_doi_from_url(url: str) -> str:
+    return normalize_doi(url)
+
+
+def extract_pmid_from_url(url: str) -> str:
+    match = PMID_URL_RE.search(url or "")
+    return match.group(1) if match else ""
+
+
+def looks_like_pdf_source(source: str) -> bool:
+    stripped = (source or "").strip()
+    if not stripped:
+        return False
+    if not stripped.startswith(("http://", "https://")):
+        return Path(stripped).suffix.lower() == ".pdf"
+    parsed = urlsplit(stripped)
+    path = parsed.path.lower()
+    return path.endswith(".pdf") or "/pdf/" in path and "arxiv.org" in (parsed.hostname or "").lower()
+
+
+def canonicalize_article_url(url: str) -> tuple[str, list[str]]:
+    """Rewrite common publisher PDF-gate URLs to canonical HTML article landing pages.
+
+    Returns (canonical_url, list_of_applied_rule_names).
+    """
+    raw = (url or "").strip()
+    if not raw.startswith(("http://", "https://")):
+        return raw, []
+
+    parsed = urlsplit(raw)
+    host = (parsed.hostname or "").lower()
+    path = parsed.path or ""
+    rewrites: list[str] = []
+
+    def _rebuild(new_path: str, *, new_netloc: str | None = None, new_query: str = "") -> str:
+        return urlunsplit((parsed.scheme, new_netloc or parsed.netloc, new_path, new_query, ""))
+
+    # 1. Sage Journals: /doi/{pdfdirect,pdf,epdf}/ -> /doi/full/
+    if "sagepub.com" in host:
+        updated = re.sub(r"/doi/(?:pdfdirect|pdf|epdf)/", "/doi/full/", path, flags=re.IGNORECASE)
+        if updated != path:
+            rewrites.append("sage_pdf_to_full")
+            return _rebuild(updated), rewrites
+
+    # 2. Wiley: /doi/{pdfdirect,pdf,epdf}/ -> /doi/abs/
+    if "wiley.com" in host:
+        updated = re.sub(r"/doi/(?:pdfdirect|pdf|epdf)/", "/doi/abs/", path, flags=re.IGNORECASE)
+        if updated != path:
+            rewrites.append("wiley_pdf_to_abs")
+            return _rebuild(updated), rewrites
+
+    # 3. Taylor & Francis: /doi/{pdf,epdf}/ -> /doi/full/
+    if "tandfonline.com" in host:
+        updated = re.sub(r"/doi/(?:pdf|epdf)/", "/doi/full/", path, flags=re.IGNORECASE)
+        if updated != path:
+            rewrites.append("tandf_pdf_to_full")
+            return _rebuild(updated), rewrites
+
+    # 4. ACS Publications: /doi/{pdf,epdf}/ -> /doi/abs/
+    if "pubs.acs.org" in host:
+        updated = re.sub(r"/doi/(?:pdf|epdf)/", "/doi/abs/", path, flags=re.IGNORECASE)
+        if updated != path:
+            rewrites.append("acs_pdf_to_abs")
+            return _rebuild(updated), rewrites
+
+    # 5. Science / AAAS: /doi/{pdf,epdf}/ -> /doi/abs/
+    if "science.org" in host:
+        updated = re.sub(r"/doi/(?:pdf|epdf)/", "/doi/abs/", path, flags=re.IGNORECASE)
+        if updated != path:
+            rewrites.append("science_pdf_to_abs")
+            return _rebuild(updated), rewrites
+
+    # 6. SpringerLink: /content/pdf/10.xxxx/yyyy.pdf -> /article/10.xxxx/yyyy
+    if "link.springer.com" in host:
+        match = re.match(r"^/content/pdf/(10\.\d{4,9}/.+?)(?:\.pdf)?$", path, re.IGNORECASE)
+        if match:
+            rewrites.append("springer_pdf_to_article")
+            return _rebuild(f"/article/{match.group(1)}"), rewrites
+
+    # 7. Nature: /articles/<slug>.pdf -> /articles/<slug>
+    if "nature.com" in host and path.lower().endswith(".pdf") and "/articles/" in path:
+        rewrites.append("nature_strip_pdf")
+        return _rebuild(path[:-4]), rewrites
+
+    # 8. ScienceDirect: strip /pdfft
+    if "sciencedirect.com" in host and path.rstrip("/").lower().endswith("/pdfft"):
+        updated = re.sub(r"/pdfft/?$", "", path, flags=re.IGNORECASE)
+        rewrites.append("sciencedirect_strip_pdfft")
+        return _rebuild(updated), rewrites
+
+    # 9. Oxford University Press (academic.oup.com)
+    if "academic.oup.com" in host:
+        adv_match = re.search(
+            r"/advance-article-pdf/doi/(10\.\d{4,9}/.+?)(?:/\d+)?/[^/]+\.pdf$",
+            path,
+            re.IGNORECASE,
+        )
+        if adv_match:
+            rewrites.append("oup_advance_pdf_to_doi")
+            return f"https://doi.org/{adv_match.group(1)}", rewrites
+        if path.lower().endswith(".pdf"):
+            rewrites.append("oup_strip_pdf")
+            return _rebuild(path[:-4]), rewrites
+
+    # 10. MDPI: strip /pdf
+    if "mdpi.com" in host and path.rstrip("/").lower().endswith("/pdf"):
+        updated = re.sub(r"/pdf/?$", "", path, flags=re.IGNORECASE)
+        rewrites.append("mdpi_strip_pdf")
+        return _rebuild(updated), rewrites
+
+    # 11. Frontiers: /pdf -> /full
+    if "frontiersin.org" in host and path.rstrip("/").lower().endswith("/pdf"):
+        updated = re.sub(r"/pdf/?$", "/full", path, flags=re.IGNORECASE)
+        rewrites.append("frontiers_pdf_to_full")
+        return _rebuild(updated), rewrites
+
+    # 12. Cell Press / Heliyon
+    if "cell.com" in host:
+        heliyon = re.match(r"^/heliyon/pdf/(S[^/.]+)\.pdf$", path, re.IGNORECASE)
+        if heliyon:
+            rewrites.append("cell_heliyon_pdf_to_fulltext")
+            return _rebuild(f"/heliyon/fulltext/{heliyon.group(1)}"), rewrites
+        if path.lower().endswith(".pdf"):
+            rewrites.append("cell_strip_pdf")
+            return _rebuild(path[:-4]), rewrites
+
+    # 13. BioMedCentral: strip .pdf or /counter/pdf/<doi>.pdf
+    if "biomedcentral.com" in host:
+        counter = re.match(r"^/counter/pdf/(10\.\d{4,9}/.+?)(?:\.pdf)?$", path, re.IGNORECASE)
+        if counter:
+            rewrites.append("bmc_counter_pdf_to_articles")
+            return _rebuild(f"/articles/{counter.group(1)}"), rewrites
+        if path.lower().endswith(".pdf"):
+            rewrites.append("bmc_strip_pdf")
+            return _rebuild(path[:-4]), rewrites
+
+    # 14. Generic fallback: /doi/pdfdirect/ -> /doi/abs/
+    if "/doi/pdfdirect/" in path.lower():
+        updated = re.sub(r"/doi/pdfdirect/", "/doi/abs/", path, flags=re.IGNORECASE)
+        rewrites.append("generic_pdfdirect_to_abs")
+        return _rebuild(updated), rewrites
+
+    return raw, rewrites

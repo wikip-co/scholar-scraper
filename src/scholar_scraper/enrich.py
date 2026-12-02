@@ -1,0 +1,261 @@
+"""Opt-in external bibliographic metadata enrichment (Crossref, PubMed, Unpaywall)."""
+
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+from urllib.parse import quote, urlencode
+from urllib.request import Request
+
+from .config import ScraperConfig
+from .models import ScrapeResult
+from .url_safety import public_urlopen, validate_public_url
+from .urls import normalize_doi
+from .validate import has_fatal_issue, title_match_score
+
+
+def _fetch_json(
+    url: str,
+    *,
+    user_agent: str,
+    timeout: float = 20.0,
+) -> dict[str, Any] | None:
+    try:
+        validate_public_url(url)
+        request = Request(
+            url,
+            headers={"User-Agent": user_agent, "Accept": "application/json"},
+        )
+        with public_urlopen(request, timeout=timeout) as response:
+            payload = response.read(4 * 1024 * 1024)
+        data = json.loads(payload.decode("utf-8", errors="replace"))
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def _crossref_user_agent(config: ScraperConfig) -> str:
+    if config.crossref_mailto:
+        return f"scholar-scraper/0.1 (mailto:{config.crossref_mailto})"
+    return "scholar-scraper/0.1"
+
+
+def fetch_crossref_metadata(
+    *,
+    doi: str = "",
+    title: str = "",
+    config: ScraperConfig,
+) -> dict[str, Any] | None:
+    ua = _crossref_user_agent(config)
+    cleaned_doi = normalize_doi(doi)
+    if cleaned_doi:
+        url = f"https://api.crossref.org/works/{quote(cleaned_doi, safe='')}"
+        data = _fetch_json(url, user_agent=ua, timeout=min(config.timeout_seconds, 20.0))
+        if data and isinstance(data.get("message"), dict):
+            return _normalize_crossref_work(data["message"])
+
+    if title and len(title) >= 12:
+        params = urlencode({"query.title": title, "rows": 5})
+        url = f"https://api.crossref.org/works?{params}"
+        data = _fetch_json(url, user_agent=ua, timeout=min(config.timeout_seconds, 20.0))
+        items = ((data or {}).get("message") or {}).get("items") or []
+        best_work: dict[str, Any] | None = None
+        best_score = 0.0
+        for item in items:
+            if not isinstance(item, dict):
+                continue
+            cand_titles = item.get("title") or []
+            cand_title = str(cand_titles[0]) if cand_titles else ""
+            score = title_match_score(title, cand_title)
+            if score > best_score:
+                best_score = score
+                best_work = item
+        if best_work is not None and best_score >= 0.90:
+            return _normalize_crossref_work(best_work)
+    return None
+
+
+def _normalize_crossref_work(work: dict[str, Any]) -> dict[str, Any]:
+    titles = work.get("title") or []
+    title = str(titles[0]).strip() if titles else ""
+    authors: list[str] = []
+    for author in work.get("author") or []:
+        if not isinstance(author, dict):
+            continue
+        given = str(author.get("given") or "").strip()
+        family = str(author.get("family") or "").strip()
+        full = f"{given} {family}".strip() or str(author.get("name") or "").strip()
+        if full:
+            authors.append(full)
+    container = work.get("container-title") or []
+    journal = str(container[0]).strip() if container else ""
+
+    pub_date = ""
+    for date_key in ("published-print", "published-online", "issued", "created"):
+        parts = ((work.get(date_key) or {}).get("date-parts") or [[]])[0]
+        if parts:
+            pub_date = "-".join(f"{int(p):02d}" if idx > 0 else str(int(p)) for idx, p in enumerate(parts[:3]))
+            break
+
+    abstract_raw = str(work.get("abstract") or "")
+    abstract_clean = re.sub(r"<[^>]+>", " ", abstract_raw)
+    abstract_clean = " ".join(abstract_clean.split()).strip()
+
+    return {
+        "doi": normalize_doi(str(work.get("DOI") or "")),
+        "title": title,
+        "authors": authors,
+        "journal": journal,
+        "pub_date": pub_date,
+        "abstract": abstract_clean,
+        "type": str(work.get("type") or ""),
+    }
+
+
+def fetch_pubmed_metadata(
+    *,
+    pmid: str = "",
+    doi: str = "",
+    title: str = "",
+    config: ScraperConfig,
+) -> dict[str, Any] | None:
+    base = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils"
+    extra: dict[str, str] = {}
+    if config.ncbi_api_key:
+        extra["api_key"] = config.ncbi_api_key
+
+    resolved_pmid = (pmid or "").strip()
+    if not resolved_pmid:
+        term = ""
+        cleaned_doi = normalize_doi(doi)
+        if cleaned_doi:
+            term = f"{cleaned_doi}[DOI]"
+        elif title and len(title) >= 12:
+            term = f'"{title}"[Title]'
+        if not term:
+            return None
+        search_url = f"{base}/esearch.fcgi?{urlencode({'db': 'pubmed', 'retmode': 'json', 'term': term, **extra})}"
+        search_data = _fetch_json(search_url, user_agent=config.user_agent, timeout=15.0)
+        id_list = ((search_data or {}).get("esearchresult") or {}).get("idlist") or []
+        if not id_list:
+            return None
+        resolved_pmid = str(id_list[0])
+
+    summary_url = f"{base}/esummary.fcgi?{urlencode({'db': 'pubmed', 'retmode': 'json', 'id': resolved_pmid, **extra})}"
+    summary_data = _fetch_json(summary_url, user_agent=config.user_agent, timeout=15.0)
+    record = ((summary_data or {}).get("result") or {}).get(resolved_pmid)
+    if not isinstance(record, dict):
+        return None
+
+    authors = [
+        str(a.get("name") or "").strip()
+        for a in (record.get("authors") or [])
+        if isinstance(a, dict) and str(a.get("name") or "").strip()
+    ]
+    pub_types = [str(pt).strip() for pt in (record.get("pubtype") or []) if str(pt).strip()]
+    return {
+        "pmid": resolved_pmid,
+        "title": str(record.get("title") or "").rstrip(".").strip(),
+        "authors": authors,
+        "journal": str(record.get("fulljournalname") or record.get("source") or "").strip(),
+        "pub_date": str(record.get("pubdate") or "").strip(),
+        "publication_types": pub_types,
+    }
+
+
+def fetch_unpaywall_metadata(
+    doi: str,
+    *,
+    config: ScraperConfig,
+) -> dict[str, Any] | None:
+    cleaned_doi = normalize_doi(doi)
+    if not cleaned_doi or not config.unpaywall_email:
+        return None
+    url = (
+        f"https://api.unpaywall.org/v2/{quote(cleaned_doi, safe='')}"
+        f"?email={quote(config.unpaywall_email)}"
+    )
+    data = _fetch_json(url, user_agent=config.user_agent, timeout=15.0)
+    if not data:
+        return None
+
+    oa_pdf_urls: list[str] = []
+    seen: set[str] = set()
+    locations = [data.get("best_oa_location"), *(data.get("oa_locations") or [])]
+    for loc in locations:
+        if not isinstance(loc, dict):
+            continue
+        pdf_url = str(loc.get("url_for_pdf") or "").strip()
+        if pdf_url.startswith(("http://", "https://")) and pdf_url not in seen:
+            seen.add(pdf_url)
+            oa_pdf_urls.append(pdf_url)
+
+    best = data.get("best_oa_location") or {}
+    return {
+        "is_open_access": bool(data.get("is_oa")),
+        "oa_status": str(data.get("oa_status") or ""),
+        "best_open_access_url": str(best.get("url") or "").strip() if isinstance(best, dict) else "",
+        "url_for_pdf": str(best.get("url_for_pdf") or "").strip() if isinstance(best, dict) else "",
+        "oa_pdf_urls": oa_pdf_urls,
+    }
+
+
+def enrich_scrape_result(result: ScrapeResult, *, config: ScraperConfig) -> ScrapeResult:
+    """Enrich a valid ScrapeResult with Crossref, PubMed, and Unpaywall metadata."""
+    if not config.enrich or has_fatal_issue(result.retrieval_issues):
+        return result
+
+    crossref = fetch_crossref_metadata(doi=result.doi, title=result.title, config=config)
+    if crossref:
+        result.external_metadata["crossref"] = crossref
+        if (
+            result.doi
+            and result.title
+            and crossref.get("title")
+            and title_match_score(result.title, crossref["title"]) < 0.75
+        ):
+            if "doi_title_mismatch" not in result.retrieval_issues:
+                result.retrieval_issues.append("doi_title_mismatch")
+            return result
+        if not result.doi and crossref.get("doi"):
+            result.doi = crossref["doi"]
+        if not result.title and crossref.get("title"):
+            result.title = crossref["title"]
+        if not result.authors and crossref.get("authors"):
+            result.authors = crossref["authors"]
+        if not result.journal and crossref.get("journal"):
+            result.journal = crossref["journal"]
+        if not result.pub_date and crossref.get("pub_date"):
+            result.pub_date = crossref["pub_date"]
+        if crossref.get("abstract") and (
+            not result.abstract or len(crossref["abstract"]) > len(result.abstract) + 40
+        ):
+            result.abstract = crossref["abstract"]
+
+    pubmed = fetch_pubmed_metadata(
+        pmid=result.pmid,
+        doi=result.doi,
+        title=result.title,
+        config=config,
+    )
+    if pubmed:
+        result.external_metadata["pubmed"] = pubmed
+        if not result.pmid and pubmed.get("pmid"):
+            result.pmid = pubmed["pmid"]
+        if not result.authors and pubmed.get("authors"):
+            result.authors = pubmed["authors"]
+        if not result.journal and pubmed.get("journal"):
+            result.journal = pubmed["journal"]
+        if not result.pub_date and pubmed.get("pub_date"):
+            result.pub_date = pubmed["pub_date"]
+        if pubmed.get("publication_types") and not result.publication_types:
+            result.publication_types = pubmed["publication_types"]
+
+    unpaywall = fetch_unpaywall_metadata(result.doi, config=config)
+    if unpaywall:
+        result.external_metadata["unpaywall"] = unpaywall
+        if not result.citation_pdf_url and unpaywall.get("url_for_pdf"):
+            result.citation_pdf_url = unpaywall["url_for_pdf"]
+
+    return result
