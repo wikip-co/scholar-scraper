@@ -1,11 +1,17 @@
-"""anomalyco/browse Rust CLI adapter (`browse execute --timeoutMs <ms> --code <code>`)."""
+"""anomalyco/browse Rust CLI adapter (`browse execute --timeoutMs <ms> --code <code>`).
+
+Uses `files.write()` inside `browse execute` so large HTML pages (100KB-1MB+) are never
+truncated by stdout limits, then reads and removes the temporary HTML file cleanly.
+"""
 
 from __future__ import annotations
 
 import json
+import secrets
 import shutil
 import subprocess
 import time
+from pathlib import Path
 from typing import Any
 
 from ..config import ScraperConfig
@@ -14,15 +20,23 @@ from ..models import BackendStatus, FetchResult
 from ..url_safety import validate_public_url
 
 
-def _build_browse_script(url: str, *, settle_ms: int, timeout_ms: int) -> str:
+def _build_browse_script(
+    url: str,
+    *,
+    filename: str,
+    settle_ms: int,
+    timeout_ms: int,
+) -> str:
     url_json = json.dumps(url)
+    file_json = json.dumps(filename)
     return (
         "try {\n"
         f"  await page.goto({url_json}, {{ waitUntil: 'domcontentloaded', timeout: {timeout_ms} }});\n"
         f"  await page.waitForTimeout({max(0, settle_ms)});\n"
         "  const finalUrl = page.url();\n"
         "  const html = await page.content();\n"
-        "  return JSON.stringify({ finalUrl, html });\n"
+        f"  await files.write({file_json}, html);\n"
+        f"  return JSON.stringify({{ finalUrl, htmlPath: files.path({file_json}), htmlLen: html.length }});\n"
         "} finally {\n"
         "  try { await page.close(); } catch {}\n"
         "}"
@@ -62,7 +76,13 @@ class BrowseBackend:
             raise FetchError(f"browse CLI not found ({config.browse_bin!r})")
 
         timeout_ms = max(5000, int(config.timeout_seconds * 1000))
-        script = _build_browse_script(url, settle_ms=config.settle_ms, timeout_ms=timeout_ms)
+        filename = f"scholar-scraper-{secrets.token_hex(8)}.html"
+        script = _build_browse_script(
+            url,
+            filename=filename,
+            settle_ms=config.settle_ms,
+            timeout_ms=timeout_ms,
+        )
         cmd = [
             binary,
             "execute",
@@ -92,14 +112,25 @@ class BrowseBackend:
             raise FetchError(f"browse execute returned no output: {(proc.stderr or '').strip()[:300]}")
 
         payload = _extract_first_json_object(stdout)
-        # Support both direct {finalUrl, html} (Rust browse) and wrapped {ok, value: {finalUrl, html}}
         value = payload.get("value") if isinstance(payload.get("value"), dict) else payload
-        if "html" not in value and "finalUrl" not in value:
-            raise FetchError(f"browse execute did not return {{finalUrl, html}}: {stdout[:300]}")
+
+        html = ""
+        html_path_raw = value.get("htmlPath")
+        if isinstance(html_path_raw, str) and html_path_raw.strip():
+            html_file = Path(html_path_raw)
+            try:
+                if not html_file.is_file():
+                    raise FetchError(f"browse execute did not write HTML file: {html_file}")
+                html = html_file.read_text(encoding="utf-8", errors="replace")
+            finally:
+                html_file.unlink(missing_ok=True)
+        elif "html" in value:
+            html = str(value.get("html") or "")
+        else:
+            raise FetchError(f"browse execute did not return htmlPath or html: {stdout[:300]}")
 
         final_url = str(value.get("finalUrl") or url)
         validate_public_url(final_url)
-        html = str(value.get("html") or "")
         return FetchResult(
             backend=self.name,
             requested_url=url,

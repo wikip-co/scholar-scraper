@@ -23,15 +23,21 @@ def test_get_backend_rejects_unknown() -> None:
         get_backend("not-a-backend")
 
 
-def test_browse_backend_invokes_rust_execute_and_parses_aftermath() -> None:
+def test_browse_backend_invokes_rust_execute_and_reads_file(tmp_path) -> None:
     cfg = ScraperConfig(browse_bin="browse", settle_ms=500, timeout_seconds=30)
     backend = BrowseBackend()
+    written_html = tmp_path / "scholar-out.html"
+    written_html.write_text(
+        "<html><title>Paper</title><body><article>Body text</article></body></html>",
+        encoding="utf-8",
+    )
 
     raw_stdout = (
         json.dumps(
             {
                 "finalUrl": "https://example.org/final",
-                "html": "<html><title>Paper</title><body><article>Body text</article></body></html>",
+                "htmlPath": str(written_html),
+                "htmlLen": 75,
             }
         )
         + "\n\nPage: 1 navigation\n"
@@ -47,8 +53,10 @@ def test_browse_backend_invokes_rust_execute_and_parses_aftermath() -> None:
     assert res.backend == "browse"
     assert res.final_url == "https://example.org/final"
     assert "<article>Body text</article>" in res.html
+    assert not written_html.exists()
     cmd = mock_run.call_args.args[0]
     assert cmd[:5] == ["/usr/local/bin/browse", "execute", "--timeoutMs", "30000", "--code"]
+    assert "files.write(" in cmd[5]
     assert "page.close()" in cmd[5]
 
 
