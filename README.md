@@ -10,7 +10,7 @@ Different web fetching & browser automation engines have distinct strengths and 
 | --- | --- | --- |
 | `http` | Built-in (`curl_cffi` if `[fast]` installed, else stdlib) | Sub-second static/OA article fetches |
 | `firecrawl` | Local/remote Firecrawl API (`POST /v1/scrape`) | Clean JS rendering + native Markdown |
-| `browse` | `anomalyco/browse` CLI (`browse execute --rm --json`) | Drives your real browser/extension (tabs, cookies, logins) |
+| `browse` | `anomalyco/browse` Rust CLI (`browse execute --timeoutMs <ms> --code <script>`) | Drives your real browser/extension (tabs, cookies, logins) with chunked HTML capture via `files.write()` |
 | `scrapling` | Optional `[scrapling]` extra (`StealthyFetcher`) | Headless stealth Chromium + optional `solve_cloudflare` |
 | `agent-browser` | `vercel-labs/agent-browser` CLI | Isolated headless sessions with env sanitization |
 | `flaresolverr` | Optional Docker sidecar (`deploy/docker-compose.flaresolverr.yml`) | Dedicated Cloudflare solver |
@@ -66,6 +66,10 @@ uv run python benchmarks/bench_backends.py --live \
   --output-json out/arena.json \
   --output-md out/arena.md
 ```
+
+## Using a Local `browse` Fork
+
+If you run a custom fork of `anomalyco/browse` built from source and symlinked at `~/.local/bin/browse` (for example `ln -sf /path/to/browse/rust/target/release/browse ~/.local/bin/browse`), `browse` treats `~/.local/bin/browse` as a standalone binary install with `Updates: automatic`. Set `export OPENCODE_BROWSER_AUTO_UPDATE=off` (or `notify`) in your shell environment and run `browse restart` so upstream releases do not overwrite your fork symlink. You can also point `scholar-scraper` directly at a checkout binary via `BROWSE_BIN=/path/to/browse/rust/target/release/browse`.
 
 ## License
 
