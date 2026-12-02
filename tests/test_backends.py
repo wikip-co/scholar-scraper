@@ -23,25 +23,20 @@ def test_get_backend_rejects_unknown() -> None:
         get_backend("not-a-backend")
 
 
-def test_browse_backend_invokes_execute_rm_json() -> None:
+def test_browse_backend_invokes_rust_execute_and_parses_aftermath() -> None:
     cfg = ScraperConfig(browse_bin="browse", settle_ms=500, timeout_seconds=30)
     backend = BrowseBackend()
 
-    fake_proc = subprocess.CompletedProcess(
-        ["browse"],
-        0,
+    raw_stdout = (
         json.dumps(
             {
-                "ok": True,
-                "isError": False,
-                "value": {
-                    "finalUrl": "https://example.org/final",
-                    "html": "<html><title>Paper</title><body><article>Body text</article></body></html>",
-                },
+                "finalUrl": "https://example.org/final",
+                "html": "<html><title>Paper</title><body><article>Body text</article></body></html>",
             }
-        ),
-        "",
+        )
+        + "\n\nPage: 1 navigation\n"
     )
+    fake_proc = subprocess.CompletedProcess(["browse"], 0, raw_stdout, "")
     with (
         patch("scholar_scraper.backends.browse.validate_public_url", side_effect=lambda u: u),
         patch("shutil.which", return_value="/usr/local/bin/browse"),
@@ -53,7 +48,8 @@ def test_browse_backend_invokes_execute_rm_json() -> None:
     assert res.final_url == "https://example.org/final"
     assert "<article>Body text</article>" in res.html
     cmd = mock_run.call_args.args[0]
-    assert cmd[:4] == ["/usr/local/bin/browse", "execute", "--rm", "--json"]
+    assert cmd[:5] == ["/usr/local/bin/browse", "execute", "--timeoutMs", "30000", "--code"]
+    assert "page.close()" in cmd[5]
 
 
 def test_firecrawl_backend_parses_html_and_markdown() -> None:
