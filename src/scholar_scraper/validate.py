@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 
 from .models import ScrapeResult
-from .urls import extract_doi_from_url, normalize_doi
+from .urls import dois_match, extract_doi_from_url, normalize_doi
 
 FATAL_ISSUES: frozenset[str] = frozenset(
     {
@@ -121,7 +121,7 @@ def detect_extraction_issues(
     # Check requested URL DOI vs extracted DOI consistency
     url_doi = extract_doi_from_url(result.canonical_url or result.requested_url)
     extracted_doi = normalize_doi(result.doi)
-    if url_doi and extracted_doi and url_doi.lower() != extracted_doi.lower():
+    if url_doi and extracted_doi and not dois_match(url_doi, extracted_doi):
         issues.append("doi_url_mismatch")
 
     if len(body) < min_body_chars:

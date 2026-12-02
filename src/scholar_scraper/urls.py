@@ -7,6 +7,13 @@ from pathlib import Path
 from urllib.parse import unquote, urlsplit, urlunsplit
 
 DOI_RE = re.compile(r"\b(10\.\d{4,9}/[-._;()/:A-Za-z0-9]+)\b")
+_DOI_URL_TRAILING_SEGMENT_RE = re.compile(
+    r"/(?:full|fulltext|abstract|abs|pdf|epdf|pdfft|pdfdirect|html|xml|references|meta|"
+    r"download|figures|tables|metrics|suppl|supplementary|citations|summary)(?:/.*)?$",
+    re.IGNORECASE,
+)
+_DOI_URL_FILE_EXT_RE = re.compile(r"\.(?:pdf|html?|xml|full)$", re.IGNORECASE)
+_DOI_VERSION_SUFFIX_RE = re.compile(r"(?:\.?v\d+)$", re.IGNORECASE)
 PMID_URL_RE = re.compile(r"pubmed\.ncbi\.nlm\.nih\.gov/(\d{5,9})(?:/|$)", re.IGNORECASE)
 PMC_URL_RE = re.compile(r"/articles/(PMC\d+)", re.IGNORECASE)
 
@@ -20,11 +27,31 @@ def normalize_doi(raw: str | None) -> str:
     match = DOI_RE.search(cleaned)
     if not match:
         return ""
-    return match.group(1).rstrip(".,;)]}")
+    return match.group(1).rstrip(".,;)]}/")
 
 
 def extract_doi_from_url(url: str) -> str:
-    return normalize_doi(url)
+    if not url:
+        return ""
+    parsed = urlsplit(url.strip())
+    candidate = unquote(parsed.path if parsed.scheme else url.strip())
+    doi = normalize_doi(candidate)
+    if not doi:
+        return ""
+    doi = _DOI_URL_TRAILING_SEGMENT_RE.sub("", doi)
+    doi = _DOI_URL_FILE_EXT_RE.sub("", doi)
+    return normalize_doi(doi)
+
+
+def dois_match(a: str | None, b: str | None) -> bool:
+    """Compare two DOIs case-insensitively, tolerating preprint version suffixes (e.g. v1/v2)."""
+    na = normalize_doi(a).lower()
+    nb = normalize_doi(b).lower()
+    if not na or not nb:
+        return False
+    if na == nb:
+        return True
+    return _DOI_VERSION_SUFFIX_RE.sub("", na) == _DOI_VERSION_SUFFIX_RE.sub("", nb)
 
 
 def extract_pmid_from_url(url: str) -> str:

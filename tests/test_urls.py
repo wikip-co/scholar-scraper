@@ -4,6 +4,7 @@ import pytest
 
 from scholar_scraper.urls import (
     canonicalize_article_url,
+    dois_match,
     extract_doi_from_url,
     extract_pmid_from_url,
     looks_like_pdf_source,
@@ -93,3 +94,38 @@ def test_passthrough_and_identifier_helpers() -> None:
     assert looks_like_pdf_source("https://arxiv.org/pdf/1706.03762.pdf") is True
     assert looks_like_pdf_source("/tmp/paper.pdf") is True
     assert looks_like_pdf_source("https://pmc.ncbi.nlm.nih.gov/articles/PMC3011127/") is False
+
+
+@pytest.mark.parametrize(
+    ("url", "expected_doi"),
+    [
+        (
+            "https://www.frontiersin.org/articles/10.3389/fnut.2020.00050/full",
+            "10.3389/fnut.2020.00050",
+        ),
+        (
+            "https://www.frontiersin.org/articles/10.3389/fnut.2020.00050/abstract?utm_source=test",
+            "10.3389/fnut.2020.00050",
+        ),
+        (
+            "https://onlinelibrary.wiley.com/doi/pdfdirect/10.1002/ptr.7777",
+            "10.1002/ptr.7777",
+        ),
+        (
+            "https://link.springer.com/content/pdf/10.1186/s12937-020-00547-9.pdf",
+            "10.1186/s12937-020-00547-9",
+        ),
+        (
+            "https://www.biorxiv.org/content/10.1101/2020.05.01.071522v2.full",
+            "10.1101/2020.05.01.071522v2",
+        ),
+    ],
+)
+def test_extract_doi_from_url_strips_publisher_suffixes(url: str, expected_doi: str) -> None:
+    assert extract_doi_from_url(url) == expected_doi
+
+
+def test_dois_match_handles_versions_and_rejects_different_papers() -> None:
+    assert dois_match("10.1101/2020.05.01.071522v2", "10.1101/2020.05.01.071522") is True
+    assert dois_match("10.3389/FNUT.2020.00050", "10.3389/fnut.2020.00050") is True
+    assert dois_match("10.1000/paperA", "10.1000/paperB") is False
