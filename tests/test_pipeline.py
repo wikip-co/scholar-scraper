@@ -100,7 +100,8 @@ def test_html_file_snapshot_skips_network_and_rejects_challenge() -> None:
         )
 
 
-def test_oa_pdf_fallback_recovers_full_text_on_paywalled_html() -> None:
+@pytest.mark.parametrize("matching_doi", [True, False])
+def test_oa_pdf_fallback_recovers_full_text_on_paywalled_html(matching_doi) -> None:
     paywall_html = (FIXTURES / "paywall_abstract_only.html").read_text(encoding="utf-8")
     registry = {"http": _StubBackend("http", html=paywall_html)}
     cfg = ScraperConfig(backends=("http",), enrich=True, oa_pdf_fallback=True, unpaywall_email="ops@example.org")
@@ -110,6 +111,8 @@ def test_oa_pdf_fallback_recovers_full_text_on_paywalled_html() -> None:
         config=ScraperConfig(enrich=False),
         html_file=FIXTURES / "pmc_article.html",
     )
+    if matching_doi:
+        fake_pdf_res.doi = "10.1002/paywall.2024.001"
 
     with (
         patch("scholar_scraper.pipeline.validate_public_url", side_effect=lambda u: u),
@@ -128,6 +131,40 @@ def test_oa_pdf_fallback_recovers_full_text_on_paywalled_html() -> None:
             registry=registry,
         )
 
-    assert res.oa_pdf_recovered is True
+    assert res.oa_pdf_recovered is matching_doi
+    if not matching_doi:
+        assert res.retrieval_issues
+        return
     assert len(res.body_markdown) >= 800
     assert res.retrieval_issues == []
+
+
+def test_preview_gets_one_browser_attempt() -> None:
+    html = (FIXTURES / "pmc_article.html").read_text()
+    preview = html.replace("</p>", " Preview of subscription content</p>")
+    with patch("scholar_scraper.pipeline.validate_public_url"):
+        result = scrape_article(
+            "https://example.org/paper",
+            config=ScraperConfig(backends=("http", "browse"), enrich=False),
+            registry={"http": _StubBackend("http", html=preview), "browse": _StubBackend("browse", html=html)},
+        )
+    assert "publisher_preview" in result.attempts[0].issues
+    assert result.retrieval_backend == "browse"
+
+
+def test_ojs_pdf_never_navigates_browser():
+    from scholar_scraper.errors import FetchError
+    with patch("scholar_scraper.pipeline._download_pdf_bytes", side_effect=OSError), \
+            patch("scholar_scraper.pipeline.get_backend") as backend, pytest.raises(FetchError):
+        scrape_article("https://example.org/journal/article/download/4582/4974")
+    backend.assert_not_called()
+
+
+def test_pdf_attachment_on_html_url_never_falls_back_to_browser():
+    from scholar_scraper.errors import FetchError
+    with patch("scholar_scraper.pipeline.validate_public_url"), \
+            patch("scholar_scraper.pipeline._download_pdf_bytes", side_effect=OSError), \
+            patch("scholar_scraper.pipeline.get_backend", return_value=_StubBackend("http", html="%PDF-")) as backend, \
+            pytest.raises(FetchError):
+        scrape_article("https://example.org/document", backends=("http","browse"))
+    assert backend.call_count == 1

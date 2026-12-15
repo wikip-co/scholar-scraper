@@ -77,7 +77,9 @@ def looks_like_pdf_source(source: str) -> bool:
         return Path(stripped).suffix.lower() == ".pdf"
     parsed = urlsplit(stripped)
     path = parsed.path.lower()
-    return path.endswith(".pdf") or "/pdf/" in path and "arxiv.org" in (parsed.hostname or "").lower()
+    # OJS download endpoints often omit the extension and force a browser download.
+    return (path.endswith(".pdf") or "/article/download/" in path
+            or "/pdf/" in path and "arxiv.org" in (parsed.hostname or "").lower())
 
 
 def canonicalize_article_url(url: str) -> tuple[str, list[str]]:

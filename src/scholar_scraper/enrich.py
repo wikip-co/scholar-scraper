@@ -220,6 +220,14 @@ def enrich_scrape_result(result: ScrapeResult, *, config: ScraperConfig) -> Scra
     crossref = fetch_crossref_metadata(doi=result.doi, title=result.title, config=config)
     if crossref:
         result.external_metadata["crossref"] = crossref
+        # PDF first lines often identify the institution. Require both the DOI and
+        # the complete registered title on the first page before replacing a header.
+        first_page = " ".join(result.body_markdown.split("<!-- page 2 -->")[0][:3000].casefold().split())
+        title = " ".join((crossref.get("title") or "").casefold().split())
+        if (result.retrieval_backend == "remote_pdf" and len(title) >= 30 and title in first_page
+                and result.doi and result.doi.casefold() == (crossref.get("doi") or "").casefold()
+                and result.doi.casefold() in first_page):
+            result.title = crossref["title"]
         if (
             result.doi
             and result.title

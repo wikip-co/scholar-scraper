@@ -41,7 +41,7 @@ def _maybe_recover_oa_pdf(result: ScrapeResult, *, config: ScraperConfig) -> Scr
     """When an HTML scrape is abstract-only/short, try recovering full text from an Unpaywall OA PDF."""
     if not config.oa_pdf_fallback:
         return result
-    if len(result.body_markdown) >= config.min_body_chars:
+    if len(result.body_markdown) >= config.min_body_chars and "publisher_preview" not in result.retrieval_issues:
         return result
 
     unpaywall = result.external_metadata.get("unpaywall")
@@ -51,7 +51,7 @@ def _maybe_recover_oa_pdf(result: ScrapeResult, *, config: ScraperConfig) -> Scr
     if result.citation_pdf_url and result.citation_pdf_url not in pdf_urls:
         pdf_urls.append(result.citation_pdf_url)
 
-    for pdf_url in pdf_urls:
+    for pdf_url in list(dict.fromkeys(pdf_urls))[:3]:
         try:
             pdf_bytes, final_pdf_url = _download_pdf_bytes(pdf_url, config=config)
             pdf_extracted = extract_from_pdf_bytes(
@@ -62,6 +62,8 @@ def _maybe_recover_oa_pdf(result: ScrapeResult, *, config: ScraperConfig) -> Scr
                 backend=f"{result.retrieval_backend}+oa_pdf",
                 url_rewrites=result.url_rewrites,
             )
+            if result.doi and pdf_extracted.doi and result.doi.casefold() != pdf_extracted.doi.casefold():
+                continue
             if len(pdf_extracted.body_markdown) > len(result.body_markdown):
                 result.body_markdown = pdf_extracted.body_markdown
                 if not result.abstract and pdf_extracted.abstract:
@@ -123,32 +125,29 @@ def scrape_article(
             )
         return result
 
-    # 2. Local or remote PDF source
-    if looks_like_pdf_source(canonical_url):
-        if not canonical_url.startswith(("http://", "https://")):
-            result = extract_from_pdf_file(canonical_url)
+    def pdf_result(location: str) -> ScrapeResult:
+        if not location.startswith(("http://", "https://")):
+            result = extract_from_pdf_file(location)
         else:
-            pdf_bytes, final_url = _download_pdf_bytes(canonical_url, config=cfg)
+            try:
+                pdf_bytes, final_url = _download_pdf_bytes(location, config=cfg)
+            except OSError as exc:
+                raise FetchError("Direct PDF retrieval failed") from exc
             result = extract_from_pdf_bytes(
-                pdf_bytes,
-                requested_url=source,
-                canonical_url=canonical_url,
-                final_url=final_url,
-                backend="remote_pdf",
-                url_rewrites=url_rewrites,
+                pdf_bytes, requested_url=source, canonical_url=canonical_url, final_url=final_url,
+                backend="remote_pdf", url_rewrites=url_rewrites,
             )
         result.retrieval_issues = detect_extraction_issues(
-            result,
-            min_body_chars=cfg.min_body_chars,
-            min_abstract_chars=cfg.min_abstract_chars,
+            result, min_body_chars=cfg.min_body_chars, min_abstract_chars=cfg.min_abstract_chars,
         )
+        if not has_fatal_issue(result.retrieval_issues):
+            enrich_scrape_result(result, config=cfg)
         if has_fatal_issue(result.retrieval_issues):
-            raise ExtractionError(
-                f"PDF extraction failed validation: {', '.join(result.retrieval_issues)}",
-                details={"issues": result.retrieval_issues},
-            )
-        enrich_scrape_result(result, config=cfg)
+            raise ExtractionError("PDF validation failed", details={"issues": result.retrieval_issues})
         return result
+
+    if looks_like_pdf_source(canonical_url):
+        return pdf_result(canonical_url)
 
     # 3. Pluggable HTML backend ladder
     validate_public_url(canonical_url)
@@ -162,8 +161,15 @@ def scrape_article(
     for name in ordered_names:
         backend = get_backend(name, reg)
         started = time.perf_counter()
+        attachment = False
         try:
             fetched = backend.fetch(canonical_url, cfg)
+            if (fetched.content_type.lower().startswith("application/pdf")
+                    or fetched.html.startswith("%PDF-")):
+                attachment = True
+                # Avoid navigating the interactive browser to a known attachment.
+                validate_public_url(fetched.final_url)
+                return pdf_result(fetched.final_url)
             candidate = extract_from_html(
                 fetched.html,
                 requested_url=source,
@@ -195,6 +201,8 @@ def scrape_article(
             if not candidate.retrieval_issues:
                 break
         except Exception as exc:
+            if attachment:
+                raise FetchError("PDF attachment could not be extracted") from exc
             elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
             attempts.append(
                 BackendAttempt(

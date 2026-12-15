@@ -80,3 +80,14 @@ def test_pubmed_open_archive_requires_matching_registry_record():
         assert record["pmcid"] == "PMC123"
         ids[1]["value"] = "PMC123/other"
         assert not fetch_pubmed_metadata(pmid="9", doi="10.1000/right", config=ScraperConfig())["pmcid"]
+
+
+def test_pdf_header_can_be_replaced_only_by_matching_crossref_title_and_doi():
+    title = "A systematic review of a natural intervention and clinical outcomes"
+    doi = "10.1000/review"
+    for body, expected in [(title + " " + doi, title), (title, "University"), (doi, "University")]:
+        result = ScrapeResult("x", "x", "x", "remote_pdf", title="University", doi=doi, body_markdown=body)
+        with patch("scholar_scraper.enrich.fetch_crossref_metadata", return_value=dict(title=title, doi=doi)), \
+                patch("scholar_scraper.enrich.fetch_pubmed_metadata", return_value={}):
+            enrich_scrape_result(result, config=ScraperConfig(enrich=True))
+        assert result.title == expected

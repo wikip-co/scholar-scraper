@@ -125,6 +125,9 @@ def detect_extraction_issues(
     if url_doi and extracted_doi and not dois_match(url_doi, extracted_doi):
         issues.append("doi_url_mismatch")
 
+    if re.search(r"preview of subscription content|purchase access|sign in to (?:read|access)|"
+                 r"get access to (?:the |this )?(?:full |article)|access to this article", body[:8000], re.I):
+        issues.append("publisher_preview")
     if len(body) < min_body_chars:
         if len(abstract) >= min_abstract_chars:
             issues.append("abstract_only")

@@ -235,6 +235,8 @@ def _extract_abstract(soup: BeautifulSoup) -> str:
 
     cleaned_candidates: list[str] = []
     for raw in candidates:
+        if re.search(r"</?(?:p|div|h[1-6]|section|br|span|strong|em|sub|sup)\b", raw, re.I):
+            raw = BeautifulSoup(raw, "html.parser").get_text(" ", strip=True)
         cleaned = _MACHINE_GEN_RE.sub("", normalize_whitespace(raw)).strip()
         if cleaned and not _is_placeholder(cleaned):
             cleaned_candidates.append(cleaned)
