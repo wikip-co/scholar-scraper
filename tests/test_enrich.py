@@ -69,3 +69,14 @@ def test_enrich_fills_missing_metadata_and_skips_on_fatal() -> None:
     assert res.pmid == "12345678"
     assert res.publication_types == ["Randomized Controlled Trial"]
     assert res.citation_pdf_url == "https://oa.example.org/good.pdf"
+
+
+def test_pubmed_open_archive_requires_matching_registry_record():
+    from scholar_scraper.enrich import fetch_pubmed_metadata
+    ids = [{"idtype": "doi", "value": "10.1000/right"}, {"idtype": "pmc", "value": "PMC123"}]
+    with patch("scholar_scraper.enrich._fetch_json", return_value={"result": {"9": {"articleids": ids}}}):
+        assert fetch_pubmed_metadata(pmid="9", doi="10.1000/wrong", config=ScraperConfig()) is None
+        record = fetch_pubmed_metadata(pmid="9", doi="10.1000/right", config=ScraperConfig())
+        assert record["pmcid"] == "PMC123"
+        ids[1]["value"] = "PMC123/other"
+        assert not fetch_pubmed_metadata(pmid="9", doi="10.1000/right", config=ScraperConfig())["pmcid"]

@@ -151,6 +151,12 @@ def fetch_pubmed_metadata(
     if not isinstance(record, dict):
         return None
 
+    ids = {item.get("idtype"): str(item.get("value") or "").strip()
+           for item in record.get("articleids") or [] if isinstance(item, dict)}
+    registry_doi = normalize_doi(ids.get("doi", ""))
+    if doi and registry_doi and registry_doi.casefold() != normalize_doi(doi).casefold():
+        return None
+    pmcid = ids.get("pmc", "").upper()
     authors = [
         str(a.get("name") or "").strip()
         for a in (record.get("authors") or [])
@@ -159,6 +165,8 @@ def fetch_pubmed_metadata(
     pub_types = [str(pt).strip() for pt in (record.get("pubtype") or []) if str(pt).strip()]
     return {
         "pmid": resolved_pmid,
+        "doi": registry_doi,
+        "pmcid": pmcid if re.fullmatch(r"PMC[0-9]+", pmcid) else "",
         "title": str(record.get("title") or "").rstrip(".").strip(),
         "authors": authors,
         "journal": str(record.get("fulljournalname") or record.get("source") or "").strip(),
