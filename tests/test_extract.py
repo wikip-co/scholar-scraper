@@ -58,3 +58,12 @@ def test_challenge_fixture_flagged_fatal() -> None:
     assert has_fatal_issue(issues) is True
     assert "challenge_page" in issues
     assert "invalid_title" in issues
+
+
+def test_platform_name_never_blocks_registry_journal_enrichment():
+    url = "https://example.org/paper"
+    html = '<meta property="og:site_name" content="MDPI"><title>Trial</title>'
+    def extract(text):
+        return extract_from_html(text, requested_url=url, canonical_url=url, final_url=url, backend="http")
+    assert not extract(html).journal
+    assert extract(html + '<meta name="citation_journal_title" content="Foods">').journal == "Foods"

@@ -322,7 +322,9 @@ def extract_from_html(
     authors = _extract_authors(soup)
     doi = _extract_doi(soup, final_url, requested_url)
     pmid = _first_meta(soup, ("citation_pmid",)) or extract_pmid_from_url(final_url) or extract_pmid_from_url(requested_url)
-    journal = _first_meta(soup, ("citation_journal_title", "prism.publicationname", "og:site_name"))
+    # og:site_name often identifies a platform (e.g. MDPI), not a journal.
+    # Keep this empty for subsequent registry enrichment when issue metadata is absent.
+    journal = _first_meta(soup, ("citation_journal_title", "prism.publicationname"))
     pub_date = publication_date(soup)
     keywords = _extract_keywords(soup)
     abstract = _extract_abstract(soup)
