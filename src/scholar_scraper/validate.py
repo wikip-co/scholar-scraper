@@ -27,7 +27,7 @@ _CHALLENGE_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
         "challenge_page",
         re.compile(
             r"just\s+a\s+moment\.\.\.|cf-challenge|challenge-platform|attention\s+required!\s*\|\s*cloudflare|"
-            r"enable\s+javascript\s+and\s+cookies\s+to\s+continue|checking\s+your\s+browser\s+before\s+accessing",
+            r"cookies must be enabled|javascript is required to open this file directly|enable\s+javascript\s+and\s+cookies\s+to\s+continue|checking\s+your\s+browser\s+before\s+accessing",
             re.IGNORECASE,
         ),
     ),
@@ -53,6 +53,7 @@ _INVALID_TITLES: frozenset[str] = frozenset(
         "are you a robot?",
         "verify you are human",
         "human verification",
+        "cookies must be enabled",
         "error",
         "untitled",
     }

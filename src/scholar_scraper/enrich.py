@@ -92,7 +92,7 @@ def _normalize_crossref_work(work: dict[str, Any]) -> dict[str, Any]:
     journal = str(container[0]).strip() if container else ""
 
     pub_date = ""
-    for date_key in ("published-print", "published-online", "issued", "created"):
+    for date_key in ("published-online", "published-print", "issued"):
         parts = ((work.get(date_key) or {}).get("date-parts") or [[]])[0]
         if parts:
             pub_date = "-".join(f"{int(p):02d}" if idx > 0 else str(int(p)) for idx, p in enumerate(parts[:3]))
@@ -110,6 +110,9 @@ def _normalize_crossref_work(work: dict[str, Any]) -> dict[str, Any]:
         "pub_date": pub_date,
         "abstract": abstract_clean,
         "type": str(work.get("type") or ""),
+        "published_versions": [item["id"] for item in (work.get("relation") or {}).get("is-preprint-of", [])
+                               if isinstance(item, dict) and item.get("id")],
+        "updates": work.get("update-to") or [],
     }
 
 
