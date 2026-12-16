@@ -77,9 +77,14 @@ def fetch_crossref_metadata(
     return None
 
 
+def plain_title(value: str) -> str:
+    """Remove typography tags only. Unknown markup still reaches the metadata guard."""
+    return re.sub(r"</?(?:i|b|fc|fi|italic|bold)>", "", value, flags=re.I).strip()
+
+
 def _normalize_crossref_work(work: dict[str, Any]) -> dict[str, Any]:
     titles = work.get("title") or []
-    title = str(titles[0]).strip() if titles else ""
+    title = plain_title(str(titles[0])) if titles else ""
     authors: list[str] = []
     for author in work.get("author") or []:
         if not isinstance(author, dict):
@@ -129,7 +134,7 @@ def registry_abstract(doi: str, title: str, url: str, config: ScraperConfig) -> 
     def tokens(value: str) -> list[str]:
         return re.findall(r"\w+", value.casefold())
     if (work["doi"].casefold() != doi.casefold() or len(title.strip()) < 12
-            or tokens(title) != tokens(work["title"])):
+            or tokens(plain_title(title)) != tokens(work["title"])):
         raise ExtractionError("Registry identity conflict", code="identity_mismatch")
     pubmed = fetch_pubmed_metadata(doi=doi, config=config) or {}
     if pubmed.get("doi", "").casefold() != doi.casefold():
@@ -237,6 +242,7 @@ def fetch_unpaywall_metadata(
 
 def enrich_scrape_result(result: ScrapeResult, *, config: ScraperConfig) -> ScrapeResult:
     """Enrich a valid ScrapeResult with Crossref, PubMed, and Unpaywall metadata."""
+    result.title = plain_title(result.title)
     if not config.enrich or has_fatal_issue(result.retrieval_issues):
         return result
 

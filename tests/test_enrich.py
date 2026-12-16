@@ -91,3 +91,11 @@ def test_pdf_header_can_be_replaced_only_by_matching_crossref_title_and_doi():
                 patch("scholar_scraper.enrich.fetch_pubmed_metadata", return_value={}):
             enrich_scrape_result(result, config=ScraperConfig(enrich=True))
         assert result.title == expected
+
+
+def test_only_plain_formatting_is_removed_from_titles():
+    from scholar_scraper.enrich import plain_title
+    assert plain_title("Study of <i>Plant</i> <fc>DNA</fc>") == "Study of Plant DNA"
+    assert plain_title("<b>Retracted</b> article") == "Retracted article"
+    assert plain_title("a <script>x</script>") == "a <script>x</script>"
+    assert plain_title("a <i style='color:red'>x</i>") == "a <i style='color:red'>x"
