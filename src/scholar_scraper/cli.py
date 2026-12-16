@@ -11,6 +11,7 @@ from typing import Any
 
 from .backends import probe_backends
 from .config import ScraperConfig
+from .enrich import registry_abstract
 from .errors import ScholarScraperError
 from .pipeline import scrape_article
 from .urls import canonicalize_article_url
@@ -67,6 +68,10 @@ def build_parser() -> argparse.ArgumentParser:
 
     subparsers = parser.add_subparsers(dest="command", required=True)
 
+    registry = subparsers.add_parser("registry-abstract", parents=[common], help="Check an exact DOI and title against Crossref.")
+    for name in ("doi", "title", "url"):
+        registry.add_argument("--" + name, required=True)
+
     # scrape
     scrape_p = subparsers.add_parser("scrape", parents=[common], help="Scrape a URL, PDF, or local HTML snapshot.")
     scrape_p.add_argument("source", help="Article URL or local PDF file path.")
@@ -114,6 +119,11 @@ def main(argv: Sequence[str] | None = None) -> int:
 
     try:
         cfg = ScraperConfig.from_env(env_file=args.env_file)
+
+        if args.command == "registry-abstract":
+            result = registry_abstract(args.doi, args.title, args.url, cfg)
+            _emit_json({"ok": True, "result": result}, compact=compact, stream=sys.stdout)
+            return 0
 
         if args.command == "canonicalize":
             canonical_url, rewrites = canonicalize_article_url(args.url)

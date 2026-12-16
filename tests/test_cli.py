@@ -48,3 +48,22 @@ def test_cli_backends_status_json(capsys) -> None:
     assert payload["ok"] is True
     names = {item["name"] for item in payload["result"]["backends"]}
     assert {"http", "browse", "firecrawl", "scrapling", "agent-browser", "flaresolverr", "browser-use"} <= names
+
+
+def test_registry_abstract_requires_exact_work(monkeypatch, capsys):
+    from scholar_scraper import enrich
+    work = dict(title="Ginger in adults with type 2 diabetes", doi="10.1234/abc", abstract="Results...",
+                type="journal-article", updates=[{"type": "correction"}])
+    monkeypatch.setattr(enrich, "fetch_crossref_metadata", lambda **kw: work)
+    monkeypatch.setattr(enrich, "fetch_pubmed_metadata", lambda **kw: {"doi": "10.1234/other"})
+    cmd = ["registry-abstract", "--url", "https://doi.org/10.1234/abc", "--doi", work["doi"], "--title"]
+    assert main(cmd + [work["title"] + "."]) == 0
+    row = json.loads(capsys.readouterr().out)["result"]
+    assert row["retrieval_issues"] == ["abstract_only"]
+    assert row["external_metadata"]["crossref"]["updates"] == work["updates"]
+    assert not row["external_metadata"]["pubmed"]
+    assert main(cmd + [work["title"].replace("2", "1")]) == 1
+    assert json.loads(capsys.readouterr().err)["code"] == "identity_mismatch"
+    work["doi"] = "10.1234/else"
+    assert main(cmd + [work["title"]]) == 1
+    assert json.loads(capsys.readouterr().err)["code"] == "identity_mismatch"

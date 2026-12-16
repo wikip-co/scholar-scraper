@@ -9,9 +9,10 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request
 
 from .config import ScraperConfig
+from .errors import ExtractionError
 from .models import ScrapeResult
 from .url_safety import public_urlopen, validate_public_url
-from .urls import normalize_doi
+from .urls import extract_doi_from_url, normalize_doi
 from .validate import has_fatal_issue, title_match_score
 
 
@@ -114,6 +115,28 @@ def _normalize_crossref_work(work: dict[str, Any]) -> dict[str, Any]:
                                if isinstance(item, dict) and item.get("id")],
         "updates": work.get("update-to") or [],
     }
+
+
+def registry_abstract(doi: str, title: str, url: str, config: ScraperConfig) -> dict[str, Any]:
+    """A DOI lookup only. Never guess a work by searching a shortened alert title."""
+    embedded = extract_doi_from_url(url)
+    if (not re.fullmatch(r"10\.\d{4,9}/[-._;()/:a-zA-Z0-9]+", doi)
+            or (embedded and embedded.casefold() != doi.casefold())):
+        raise ExtractionError("DOI conflict", code="identity_mismatch")
+    work = fetch_crossref_metadata(doi=doi, config=config)
+    if not work or work.get("type") != "journal-article" or not work.get("abstract"):
+        raise ExtractionError("No journal abstract")
+    def tokens(value: str) -> list[str]:
+        return re.findall(r"\w+", value.casefold())
+    if (work["doi"].casefold() != doi.casefold() or len(title.strip()) < 12
+            or tokens(title) != tokens(work["title"])):
+        raise ExtractionError("Registry identity conflict", code="identity_mismatch")
+    pubmed = fetch_pubmed_metadata(doi=doi, config=config) or {}
+    if pubmed.get("doi", "").casefold() != doi.casefold():
+        pubmed = {}
+    return {**work, "url": url, "retrieval_backend": "crossref", "retrieval_issues": ["abstract_only"],
+            "publication_types": pubmed.get("publication_types", []),
+            "external_metadata": {"crossref": work, "pubmed": pubmed}}
 
 
 def fetch_pubmed_metadata(
