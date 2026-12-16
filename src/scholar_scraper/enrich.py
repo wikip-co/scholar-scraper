@@ -9,9 +9,10 @@ from urllib.parse import quote, urlencode
 from urllib.request import Request
 
 from .config import ScraperConfig
+from .errors import ExtractionError
 from .models import ScrapeResult
 from .url_safety import public_urlopen, validate_public_url
-from .urls import normalize_doi
+from .urls import extract_doi_from_url, normalize_doi
 from .validate import has_fatal_issue, title_match_score
 
 
@@ -76,9 +77,14 @@ def fetch_crossref_metadata(
     return None
 
 
+def plain_title(value: str) -> str:
+    """Remove typography tags only. Unknown markup still reaches the metadata guard."""
+    return re.sub(r"</?(?:i|b|fc|fi|italic|bold)>", "", value, flags=re.I).strip()
+
+
 def _normalize_crossref_work(work: dict[str, Any]) -> dict[str, Any]:
     titles = work.get("title") or []
-    title = str(titles[0]).strip() if titles else ""
+    title = plain_title(str(titles[0])) if titles else ""
     authors: list[str] = []
     for author in work.get("author") or []:
         if not isinstance(author, dict):
@@ -92,7 +98,7 @@ def _normalize_crossref_work(work: dict[str, Any]) -> dict[str, Any]:
     journal = str(container[0]).strip() if container else ""
 
     pub_date = ""
-    for date_key in ("published-print", "published-online", "issued", "created"):
+    for date_key in ("published-online", "published-print", "issued"):
         parts = ((work.get(date_key) or {}).get("date-parts") or [[]])[0]
         if parts:
             pub_date = "-".join(f"{int(p):02d}" if idx > 0 else str(int(p)) for idx, p in enumerate(parts[:3]))
@@ -110,7 +116,32 @@ def _normalize_crossref_work(work: dict[str, Any]) -> dict[str, Any]:
         "pub_date": pub_date,
         "abstract": abstract_clean,
         "type": str(work.get("type") or ""),
+        "published_versions": [item["id"] for item in (work.get("relation") or {}).get("is-preprint-of", [])
+                               if isinstance(item, dict) and item.get("id")],
+        "updates": work.get("update-to") or [],
     }
+
+
+def registry_abstract(doi: str, title: str, url: str, config: ScraperConfig) -> dict[str, Any]:
+    """A DOI lookup only. Never guess a work by searching a shortened alert title."""
+    embedded = extract_doi_from_url(url)
+    if (not re.fullmatch(r"10\.\d{4,9}/[-._;()/:a-zA-Z0-9]+", doi)
+            or (embedded and embedded.casefold() != doi.casefold())):
+        raise ExtractionError("DOI conflict", code="identity_mismatch")
+    work = fetch_crossref_metadata(doi=doi, config=config)
+    if not work or work.get("type") != "journal-article" or not work.get("abstract"):
+        raise ExtractionError("No journal abstract")
+    def tokens(value: str) -> list[str]:
+        return re.findall(r"\w+", value.casefold())
+    if (work["doi"].casefold() != doi.casefold() or len(title.strip()) < 12
+            or tokens(plain_title(title)) != tokens(work["title"])):
+        raise ExtractionError("Registry identity conflict", code="identity_mismatch")
+    pubmed = fetch_pubmed_metadata(doi=doi, config=config) or {}
+    if pubmed.get("doi", "").casefold() != doi.casefold():
+        pubmed = {}
+    return {**work, "url": url, "retrieval_backend": "crossref", "retrieval_issues": ["abstract_only"],
+            "publication_types": pubmed.get("publication_types", []),
+            "external_metadata": {"crossref": work, "pubmed": pubmed}}
 
 
 def fetch_pubmed_metadata(
@@ -148,6 +179,12 @@ def fetch_pubmed_metadata(
     if not isinstance(record, dict):
         return None
 
+    ids = {item.get("idtype"): str(item.get("value") or "").strip()
+           for item in record.get("articleids") or [] if isinstance(item, dict)}
+    registry_doi = normalize_doi(ids.get("doi", ""))
+    if doi and registry_doi and registry_doi.casefold() != normalize_doi(doi).casefold():
+        return None
+    pmcid = ids.get("pmc", "").upper()
     authors = [
         str(a.get("name") or "").strip()
         for a in (record.get("authors") or [])
@@ -156,6 +193,8 @@ def fetch_pubmed_metadata(
     pub_types = [str(pt).strip() for pt in (record.get("pubtype") or []) if str(pt).strip()]
     return {
         "pmid": resolved_pmid,
+        "doi": registry_doi,
+        "pmcid": pmcid if re.fullmatch(r"PMC[0-9]+", pmcid) else "",
         "title": str(record.get("title") or "").rstrip(".").strip(),
         "authors": authors,
         "journal": str(record.get("fulljournalname") or record.get("source") or "").strip(),
@@ -203,12 +242,21 @@ def fetch_unpaywall_metadata(
 
 def enrich_scrape_result(result: ScrapeResult, *, config: ScraperConfig) -> ScrapeResult:
     """Enrich a valid ScrapeResult with Crossref, PubMed, and Unpaywall metadata."""
+    result.title = plain_title(result.title)
     if not config.enrich or has_fatal_issue(result.retrieval_issues):
         return result
 
     crossref = fetch_crossref_metadata(doi=result.doi, title=result.title, config=config)
     if crossref:
         result.external_metadata["crossref"] = crossref
+        # PDF first lines often identify the institution. Require both the DOI and
+        # the complete registered title on the first page before replacing a header.
+        first_page = " ".join(result.body_markdown.split("<!-- page 2 -->")[0][:3000].casefold().split())
+        title = " ".join((crossref.get("title") or "").casefold().split())
+        if (result.retrieval_backend == "remote_pdf" and len(title) >= 30 and title in first_page
+                and result.doi and result.doi.casefold() == (crossref.get("doi") or "").casefold()
+                and result.doi.casefold() in first_page):
+            result.title = crossref["title"]
         if (
             result.doi
             and result.title

@@ -74,3 +74,7 @@ If you run a custom fork of `anomalyco/browse` built from source and symlinked a
 ## License
 
 MIT
+
+### PubMed article identity
+
+Enrichment preserves the PubMed registry DOI and canonical PMCID in `external_metadata.pubmed` when supplied. A conflicting DOI disqualifies the registry record. The research coordinator requires matching DOIs before using that PMCID to try a full-text archive. A registry ID alone does not establish access or permission to distribute a copy.

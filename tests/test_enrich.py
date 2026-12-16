@@ -69,3 +69,33 @@ def test_enrich_fills_missing_metadata_and_skips_on_fatal() -> None:
     assert res.pmid == "12345678"
     assert res.publication_types == ["Randomized Controlled Trial"]
     assert res.citation_pdf_url == "https://oa.example.org/good.pdf"
+
+
+def test_pubmed_open_archive_requires_matching_registry_record():
+    from scholar_scraper.enrich import fetch_pubmed_metadata
+    ids = [{"idtype": "doi", "value": "10.1000/right"}, {"idtype": "pmc", "value": "PMC123"}]
+    with patch("scholar_scraper.enrich._fetch_json", return_value={"result": {"9": {"articleids": ids}}}):
+        assert fetch_pubmed_metadata(pmid="9", doi="10.1000/wrong", config=ScraperConfig()) is None
+        record = fetch_pubmed_metadata(pmid="9", doi="10.1000/right", config=ScraperConfig())
+        assert record["pmcid"] == "PMC123"
+        ids[1]["value"] = "PMC123/other"
+        assert not fetch_pubmed_metadata(pmid="9", doi="10.1000/right", config=ScraperConfig())["pmcid"]
+
+
+def test_pdf_header_can_be_replaced_only_by_matching_crossref_title_and_doi():
+    title = "A systematic review of a natural intervention and clinical outcomes"
+    doi = "10.1000/review"
+    for body, expected in [(title + " " + doi, title), (title, "University"), (doi, "University")]:
+        result = ScrapeResult("x", "x", "x", "remote_pdf", title="University", doi=doi, body_markdown=body)
+        with patch("scholar_scraper.enrich.fetch_crossref_metadata", return_value=dict(title=title, doi=doi)), \
+                patch("scholar_scraper.enrich.fetch_pubmed_metadata", return_value={}):
+            enrich_scrape_result(result, config=ScraperConfig(enrich=True))
+        assert result.title == expected
+
+
+def test_only_plain_formatting_is_removed_from_titles():
+    from scholar_scraper.enrich import plain_title
+    assert plain_title("Study of <i>Plant</i> <fc>DNA</fc>") == "Study of Plant DNA"
+    assert plain_title("<b>Retracted</b> article") == "Retracted article"
+    assert plain_title("a <script>x</script>") == "a <script>x</script>"
+    assert plain_title("a <i style='color:red'>x</i>") == "a <i style='color:red'>x"

@@ -5,6 +5,7 @@ from __future__ import annotations
 import html as html_lib
 import io
 import re
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin
@@ -15,6 +16,29 @@ from pypdf import PdfReader
 
 from .models import ScrapeResult
 from .urls import extract_doi_from_url, extract_pmid_from_url, normalize_doi
+
+
+def publication_date(soup: BeautifulSoup) -> str:
+    # Limit visible matches to the header, before the bibliography and related articles.
+    visible = soup.get_text(" ", strip=True)
+    lead = visible[:6000]
+    # Frontiers repeats its article history below the references, and may put
+    # the acceptance date into citation_online_date.
+    history = re.search(r"\bAccepted\s*:?\s*\d{1,2}\s+\w+\s+\d{4}\s+Published\s*:?\s*\d{1,2}\s+\w+\s+\d{4}", visible, re.I)
+    if history:
+        lead = history[0]
+    match = re.search(r"\b(?:first\s+)?published(?:\s+online)?\s*:?\s*(\d{1,2}\s+[a-z]{3,9}\s+\d{4})\b", lead, re.I)
+    if match:
+        for fmt in ("%d %B %Y", "%d %b %Y"):
+            try:
+                return datetime.strptime(match[1], fmt).date().isoformat()
+            except ValueError:
+                continue
+    for name in ("citation_online_date", "citation_publication_date", "citation_date", "dc.date.issued"):
+        if value := _first_meta(soup, (name,)):
+            return value
+    return ""
+
 
 CONTENT_SELECTORS: tuple[str, ...] = (
     ".html-body",
@@ -211,6 +235,8 @@ def _extract_abstract(soup: BeautifulSoup) -> str:
 
     cleaned_candidates: list[str] = []
     for raw in candidates:
+        if re.search(r"</?(?:p|div|h[1-6]|section|br|span|strong|em|sub|sup)\b", raw, re.I):
+            raw = BeautifulSoup(raw, "html.parser").get_text(" ", strip=True)
         cleaned = _MACHINE_GEN_RE.sub("", normalize_whitespace(raw)).strip()
         if cleaned and not _is_placeholder(cleaned):
             cleaned_candidates.append(cleaned)
@@ -298,8 +324,10 @@ def extract_from_html(
     authors = _extract_authors(soup)
     doi = _extract_doi(soup, final_url, requested_url)
     pmid = _first_meta(soup, ("citation_pmid",)) or extract_pmid_from_url(final_url) or extract_pmid_from_url(requested_url)
-    journal = _first_meta(soup, ("citation_journal_title", "prism.publicationname", "og:site_name"))
-    pub_date = _first_meta(soup, ("citation_publication_date", "citation_date", "citation_online_date", "dc.date"))
+    # og:site_name often identifies a platform (e.g. MDPI), not a journal.
+    # Keep this empty for subsequent registry enrichment when issue metadata is absent.
+    journal = _first_meta(soup, ("citation_journal_title", "prism.publicationname"))
+    pub_date = publication_date(soup)
     keywords = _extract_keywords(soup)
     abstract = _extract_abstract(soup)
 
