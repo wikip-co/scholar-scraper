@@ -68,7 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    registry = subparsers.add_parser("registry-abstract", parents=[common], help="Check an exact DOI and title against Crossref.")
+    registry = subparsers.add_parser("registry-abstract", parents=[common], help="Check a DOI and title against Crossref and recover missing abstracts from matching Europe PMC MED records.")
     for name in ("doi", "title", "url"):
         registry.add_argument("--" + name, required=True)
 

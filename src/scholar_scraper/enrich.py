@@ -122,6 +122,43 @@ def _normalize_crossref_work(work: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _title_tokens(value: str) -> list[str]:
+    return re.findall(r"\w+", plain_title(value).casefold())
+
+
+def _med_abstract(doi: str, title: str, config: ScraperConfig) -> dict[str, Any]:
+    """Use one matching MED record only when the publisher omitted the abstract."""
+    params = urlencode({"query": f'DOI:"{doi}" AND SRC:MED', "resultType": "core",
+                        "format": "json", "pageSize": 2})
+    data = _fetch_json("https://www.ebi.ac.uk/europepmc/webservices/rest/search?" + params,
+                       user_agent=_crossref_user_agent(config), timeout=min(config.timeout_seconds, 20.0))
+    results = ((data or {}).get("resultList") or {}).get("result") or []
+    if not data or data.get("hitCount") != 1 or len(results) != 1:
+        raise ExtractionError("No unique MED abstract")
+    result = results[0]
+    if (result.get("source") != "MED" or not re.fullmatch(r"[0-9]{5,9}", str(result.get("id", "")))
+            or str(result.get("doi") or "").casefold() != doi.casefold()
+            or _title_tokens(str(result.get("title") or "")) != _title_tokens(title)):
+        raise ExtractionError("MED identity conflict", code="identity_mismatch")
+    types = (result.get("pubTypeList") or {}).get("pubType") or []
+    if not isinstance(types, list) or not all(isinstance(t,str) for t in types):
+        raise ExtractionError("Missing MED publication type")
+    if "journal article" not in {t.casefold() for t in types} or any(
+            re.search(r"retract|withdraw|erratum|correction|expression of concern|preprint", t, re.I)
+            for t in types):
+        raise ExtractionError("Not a current journal article")
+    from bs4 import BeautifulSoup
+    text = BeautifulSoup(str(result.get("abstractText") or ""), "html.parser")
+    for heading in text.find_all(["h2", "h3", "h4", "p"]):
+        heading.insert_before(" ")
+        heading.insert_after(" ")
+    abstract = " ".join(text.get_text().split())
+    if len(abstract) < 300 or len(abstract)>12000 or abstract.endswith(("...", "…")):
+        raise ExtractionError("Incomplete MED abstract")
+    return {"abstract": abstract, "pmid": str(result["id"]), "publication_types": types,
+            "title":result["title"], "doi":result["doi"], "source":"MED"}
+
+
 def registry_abstract(doi: str, title: str, url: str, config: ScraperConfig) -> dict[str, Any]:
     """A DOI lookup only. Never guess a work by searching a shortened alert title."""
     embedded = extract_doi_from_url(url)
@@ -129,13 +166,18 @@ def registry_abstract(doi: str, title: str, url: str, config: ScraperConfig) -> 
             or (embedded and embedded.casefold() != doi.casefold())):
         raise ExtractionError("DOI conflict", code="identity_mismatch")
     work = fetch_crossref_metadata(doi=doi, config=config)
-    if not work or work.get("type") != "journal-article" or not work.get("abstract"):
-        raise ExtractionError("No journal abstract")
-    def tokens(value: str) -> list[str]:
-        return re.findall(r"\w+", value.casefold())
+    if not work or work.get("type") != "journal-article":
+        raise ExtractionError("No journal article")
     if (work["doi"].casefold() != doi.casefold() or len(title.strip()) < 12
-            or tokens(plain_title(title)) != tokens(work["title"])):
+            or _title_tokens(title) != _title_tokens(work["title"])):
         raise ExtractionError("Registry identity conflict", code="identity_mismatch")
+    if not work.get("abstract"):
+        if work.get("updates") or work.get("published_versions"):
+            raise ExtractionError("Journal status requires review")
+        med = _med_abstract(doi, title, config)
+        return {**work, "url":url, "abstract":med["abstract"], "retrieval_backend":"europe_pmc",
+                "retrieval_issues":["abstract_only"], "publication_types":med["publication_types"],
+                "external_metadata":{"crossref": work, "pubmed":med}}
     pubmed = fetch_pubmed_metadata(doi=doi, config=config) or {}
     if pubmed.get("doi", "").casefold() != doi.casefold():
         pubmed = {}

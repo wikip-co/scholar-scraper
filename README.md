@@ -78,3 +78,7 @@ MIT
 ### PubMed article identity
 
 Enrichment preserves the PubMed registry DOI and canonical PMCID in `external_metadata.pubmed` when supplied. A conflicting DOI disqualifies the registry record. The research coordinator requires matching DOIs before using that PMCID to try a full-text archive. A registry ID alone does not establish access or permission to distribute a copy.
+
+### Registry abstracts
+
+Use `scholar-scraper registry-abstract --doi "$DOI" --title "$TITLE" --url "$URL"` for a known journal article. The DOI and title must match Crossref. If that record lacks an abstract, a unique Europe PMC MED record can supply it after independent DOI, title, publication-type and completeness checks. The result retains the Crossref citation, records the MED identifier and labels the coverage as abstract only. A conflicting identifier stays on hold. Article status and passage verification remain separate downstream checks.
