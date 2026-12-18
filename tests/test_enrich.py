@@ -99,3 +99,43 @@ def test_only_plain_formatting_is_removed_from_titles():
     assert plain_title("<b>Retracted</b> article") == "Retracted article"
     assert plain_title("a <script>x</script>") == "a <script>x</script>"
     assert plain_title("a <i style='color:red'>x</i>") == "a <i style='color:red'>x"
+
+
+def test_missing_crossref_abstract_requires_exact_med_record(monkeypatch):
+    import pytest
+
+    from scholar_scraper import enrich
+    from scholar_scraper.errors import ExtractionError
+
+    title = "Example study of treatment in adults"
+    doi = "10.1234/example"
+    work = dict(doi=doi, title=title, type="journal-article", abstract="")
+    med = dict(source="MED", id="12345678", title=title+".", doi=doi,
+               pubTypeList={"pubType":["Journal Article"]},
+               abstractText="<h4>Results</h4>"+"One observation. "*30)
+    data = {"hitCount":1,"resultList":{"result":[med]}}
+    monkeypatch.setattr(enrich, "fetch_crossref_metadata", lambda **kw:work)
+    monkeypatch.setattr(enrich, "_fetch_json", lambda *a,**kw:data)
+
+    def lookup():
+        return enrich.registry_abstract(doi,title,"https://doi.org/"+doi,enrich.ScraperConfig())
+
+    result=lookup()
+    assert result["retrieval_backend"]=="europe_pmc"
+    assert result["abstract"].startswith("Results One observation.")
+    assert result["external_metadata"]["pubmed"]["pmid"]=="12345678"
+    assert not result["external_metadata"]["crossref"]["abstract"]
+    for change in [dict(source="PMC"),dict(doi="10.1234/different"),dict(title=title+" only"),
+                   dict(abstractText="short"),dict(abstractText="Sample "*55+"..."),
+                   dict(pubTypeList={"pubType":["Journal Article","Retracted Publication"]})]:
+        data["resultList"]["result"]=[dict(med,**change)]
+        with pytest.raises(ExtractionError):
+            lookup()
+    data["resultList"]["result"]=[med]
+    data["hitCount"]=2
+    with pytest.raises(ExtractionError):
+        lookup()
+    data["hitCount"]=1
+    work["updates"]=[{"type":"correction"}]
+    with pytest.raises(ExtractionError):
+        lookup()
