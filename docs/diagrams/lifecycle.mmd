@@ -1,0 +1,9 @@
+stateDiagram-v2
+    [*] --> Requested
+    Requested --> Fetching : URL accepted
+    Fetching --> Extracted : Page returned
+    Fetching --> Failed : Exhausted
+    Extracted --> Checking : Inspect content
+    Checking --> Accepted : Usable
+    Checking --> Fetching : Retry available
+    Checking --> Failed : No options

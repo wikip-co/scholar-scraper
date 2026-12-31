@@ -1,5 +1,7 @@
 # scholar-scraper
 
+[Architecture, commands, modules and behavior diagrams](docs/diagrams/README.md)
+
 Standalone scholarly and web article scraper with **pluggable fetch backends**, single-pass HTML/Markdown & PDF extraction, validation, bibliographic enrichment (Crossref / PubMed / Unpaywall + OA-PDF recovery), and a **head-to-head Backend Benchmark Arena**.
 
 ## Why Pluggable Backends?
