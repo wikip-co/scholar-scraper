@@ -13,3 +13,11 @@ Start at [[src/scholar_scraper/pipeline.py#scrape_article]]. See the [system han
 Compare extracted text with a fixture before changing backend order. A final backend label does not count earlier attempts.
 
 Follow [[tests/test_pipeline.py]] for the corresponding check or workflow.
+
+## Explore
+
+Trace one operation across the commands and the component diagrams.
+
+- [[operation|Retrieve and identify a paper]]
+- [[diagrams|Architecture and behavior]]
+- [All components](https://wikip-co.github.io/wikip-research-project/repositories/)
