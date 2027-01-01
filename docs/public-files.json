@@ -1,11 +1,17 @@
 {
-  "docs/diagrams/architecture.png": "097caf0642292b6b3e16ff534fe4e986bf554ff33a1adef94abfac4adc4bf8fc",
-  "docs/diagrams/cli.png": "85599831341500269816648a631fd303513307ef3d188a8ffd1fc0cfcee50117",
+  "docs/diagrams/architecture.png": "441a0f3352919c17267902d3b0722357998456c858befcb57886c60e5b5d432c",
+  "docs/diagrams/cli.png": "99f166b82f893d353a4977de3dba3d4de279486ad25f98ea13d184b62eee4de2",
   "docs/diagrams/flow.png": "72ac2cf6c8543a75ab3d16db17017ffb935d0e430af5960b86c86ec8dce9adea",
   "docs/diagrams/lifecycle.png": "7a484822ca95985870000890a126f19f3f6ccb7a43fae6517d22fe48a441accf",
-  "docs/diagrams/modules.png": "74f420028410126eb3369d544616f7cd7fe1ac5550291d00c0897cd9fe3bcdb0",
+  "docs/diagrams/modules.png": "3320dd8e193a155eea91b2dac8e621278363d0cac78174065fb39d31ed5f01d6",
   "docs/diagrams/statechart.png": "7a294ef99eb3cf229bdf9d87fdba80fa76325dd331cf23c85daebfed955458b2",
   "lat.md/diagrams.md": "d13249e57bc35ceff25b69f3102212d7bb14510656c1cb809670f6a624acae0b",
   "lat.md/lat.md": "5fbb7a5f33ee518526705a9188e72f38d8edb529641f56d36eafd04c25cbe5e1",
-  "lat.md/operation.md": "4a333ae787950098a15fab7d99812d9c9ca4e14b51a24e42f1cf647edf226c34"
+  "lat.md/operation.md": "4a333ae787950098a15fab7d99812d9c9ca4e14b51a24e42f1cf647edf226c34",
+  "src/scholar_scraper/cli.py": "c4d2abe8addc87939cf987c4824b9c2fe866de24c4dfc615577270023ab39ae1",
+  "src/scholar_scraper/enrich.py": "f0eb775c7a83511cfe82afab11138d93c6c37e452caa3daa6fdcb931e7555019",
+  "src/scholar_scraper/extract.py": "8b04646a440489e66c8ab9b6d555416927db57db784ac5a86718a8c2dfb6adcb",
+  "src/scholar_scraper/pipeline.py": "1fbb32cbafd3443c5542459a9ad644bc8f87fd5626582f3e01ce101dee0f7964",
+  "src/scholar_scraper/validate.py": "e72d1ac7e2dba0b02c11836e1c64e68b473fba5be1a64182c46bdcf14f4ee706",
+  "tests/test_pipeline.py": "17507040326c3dc7d37ab1076d2b4226f133202fb5d1889fde4579c51bcffa13"
 }

@@ -81,6 +81,7 @@ def _maybe_recover_oa_pdf(result: ScrapeResult, *, config: ScraperConfig) -> Scr
     return result
 
 
+# @lat: [[lat.md/operation#Retrieve and identify a paper]]
 def scrape_article(
     source: str,
     *,

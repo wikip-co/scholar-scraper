@@ -1,100 +1,79 @@
 {
   "title": "scholar-scraper · Selected dependencies",
-  "direction": "LR",
+  "direction": "TB",
   "graph_attr": {
     "bgcolor": "#ffffff",
-    "pad": "0.24",
-    "ranksep": "0.42",
-    "nodesep": "0.24",
+    "pad": "0.32",
+    "ranksep": "0.67",
+    "nodesep": "0.44",
     "fontname": "DejaVu Sans Bold",
     "fontsize": "16",
-    "fontcolor": "#183652"
+    "fontcolor": "#183652",
+    "label": "",
+    "splines": "polyline",
+    "dpi": "125"
   },
   "node_attr": {
+    "shape": "plain",
     "fontname": "DejaVu Sans",
-    "fontsize": "12",
-    "fontcolor": "#19334d",
-    "penwidth": "1.25",
-    "margin": "0.15,0.11",
-    "height": "0.53"
+    "fontsize": "13",
+    "fontcolor": "#153646"
   },
   "edge_attr": {
     "arrowsize": "0.72",
-    "color": "#596f89",
-    "penwidth": "1.25"
+    "color": "#557990",
+    "penwidth": "1.25",
+    "tailport": "s",
+    "headport": "n"
   },
   "nodes": [
     {
       "id": "n0",
       "label": "cli.py",
-      "attrs": {
-        "color": "#4076a3",
-        "fillcolor": "#e6f1fb",
-        "style": "rounded,filled"
-      }
+      "icon": "programming.language.Python",
+      "description": "Dispatch retrieval"
     },
     {
       "id": "n1",
       "label": "pipeline.py",
-      "attrs": {
-        "color": "#7086a1",
-        "fillcolor": "#f3f6fa",
-        "style": "rounded,filled"
-      }
+      "icon": "custom.workflow.Collectors",
+      "description": "Coordinate adapters"
     },
     {
       "id": "n2",
       "label": "backends",
-      "attrs": {
-        "color": "#8d72b1",
-        "fillcolor": "#f3edff",
-        "style": "rounded,filled"
-      }
+      "icon": "digitalocean.network.Domain",
+      "description": "Access article pages"
     },
     {
       "id": "n3",
       "label": "extract.py",
-      "attrs": {
-        "color": "#7086a1",
-        "fillcolor": "#f3f6fa",
-        "style": "rounded,filled"
-      }
+      "icon": "programming.flowchart.Document",
+      "description": "Parse article fields"
     },
     {
       "id": "n4",
       "label": "validate.py",
-      "attrs": {
-        "color": "#7086a1",
-        "fillcolor": "#f3f6fa",
-        "style": "rounded,filled"
-      }
+      "icon": "azure.general.GlobeSuccess",
+      "description": "Check source identity"
     },
     {
       "id": "n5",
       "label": "enrich.py",
-      "attrs": {
-        "color": "#7086a1",
-        "fillcolor": "#f3f6fa",
-        "style": "rounded,filled"
-      }
+      "icon": "azure.general.Search",
+      "description": "Fill metadata"
     },
     {
       "id": "n6",
       "label": "urls.py",
-      "attrs": {
-        "color": "#8d72b1",
-        "fillcolor": "#f3edff",
-        "style": "rounded,filled"
-      }
+      "icon": "ibm.general.TransformationConnectivity",
+      "description": "Normalize links"
     },
     {
       "id": "n7",
       "label": "url_safety.py",
-      "attrs": {
-        "color": "#8d72b1",
-        "fillcolor": "#f3edff",
-        "style": "rounded,filled"
-      }
+      "icon": "azure.general.GlobeSuccess",
+      "description": "Restrict request targets"
     }
   ],
   "edges": [
@@ -139,5 +118,7 @@
       "to": "n7"
     }
   ],
-  "wrap_width": 35
+  "wrap_width": 26,
+  "icon_layout": "above",
+  "icon_size": 52
 }
