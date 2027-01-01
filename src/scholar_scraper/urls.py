@@ -40,12 +40,19 @@ def normalize_doi(raw: str | None) -> str:
     return match.group(1).rstrip(".,;)]}/")
 
 
+def _host_matches(host: str, domain: str) -> bool:
+    """Return True when host is an exact match or subdomain of domain."""
+    h = host.lower().rstrip(".")
+    d = domain.lower().rstrip(".")
+    return h == d or h.endswith("." + d)
+
+
 def extract_doi_from_url(url: str) -> str:
     if not url:
         return ""
     parsed = urlsplit(url.strip())
     candidate = unquote(parsed.path if parsed.scheme else url.strip())
-    doi = normalize_doi(url if parsed.hostname == "academic.oup.com" else candidate)
+    doi = normalize_doi(url if _host_matches(parsed.hostname or "", "academic.oup.com") else candidate)
     if not doi:
         return ""
     doi = _DOI_URL_TRAILING_SEGMENT_RE.sub("", doi)
@@ -78,8 +85,11 @@ def looks_like_pdf_source(source: str) -> bool:
     parsed = urlsplit(stripped)
     path = parsed.path.lower()
     # OJS download endpoints often omit the extension and force a browser download.
-    return (path.endswith(".pdf") or "/article/download/" in path
-            or "/pdf/" in path and "arxiv.org" in (parsed.hostname or "").lower())
+    return (
+        path.endswith(".pdf")
+        or "/article/download/" in path
+        or ("/pdf/" in path and _host_matches(parsed.hostname or "", "arxiv.org"))
+    )
 
 
 def canonicalize_article_url(url: str) -> tuple[str, list[str]]:
@@ -100,60 +110,60 @@ def canonicalize_article_url(url: str) -> tuple[str, list[str]]:
         return urlunsplit((parsed.scheme, new_netloc or parsed.netloc, new_path, new_query, ""))
 
     # 1. Sage Journals: /doi/{pdfdirect,pdf,epdf}/ -> /doi/full/
-    if "sagepub.com" in host:
+    if _host_matches(host, "sagepub.com"):
         updated = re.sub(r"/doi/(?:pdfdirect|pdf|epdf)/", "/doi/full/", path, flags=re.IGNORECASE)
         if updated != path:
             rewrites.append("sage_pdf_to_full")
             return _rebuild(updated), rewrites
 
     # 2. Wiley: /doi/{pdfdirect,pdf,epdf}/ -> /doi/abs/
-    if "wiley.com" in host:
+    if _host_matches(host, "wiley.com"):
         updated = re.sub(r"/doi/(?:pdfdirect|pdf|epdf)/", "/doi/abs/", path, flags=re.IGNORECASE)
         if updated != path:
             rewrites.append("wiley_pdf_to_abs")
             return _rebuild(updated), rewrites
 
     # 3. Taylor & Francis: /doi/{pdf,epdf}/ -> /doi/full/
-    if "tandfonline.com" in host:
+    if _host_matches(host, "tandfonline.com"):
         updated = re.sub(r"/doi/(?:pdf|epdf)/", "/doi/full/", path, flags=re.IGNORECASE)
         if updated != path:
             rewrites.append("tandf_pdf_to_full")
             return _rebuild(updated), rewrites
 
     # 4. ACS Publications: /doi/{pdf,epdf}/ -> /doi/abs/
-    if "pubs.acs.org" in host:
+    if _host_matches(host, "pubs.acs.org"):
         updated = re.sub(r"/doi/(?:pdf|epdf)/", "/doi/abs/", path, flags=re.IGNORECASE)
         if updated != path:
             rewrites.append("acs_pdf_to_abs")
             return _rebuild(updated), rewrites
 
     # 5. Science / AAAS: /doi/{pdf,epdf}/ -> /doi/abs/
-    if "science.org" in host:
+    if _host_matches(host, "science.org"):
         updated = re.sub(r"/doi/(?:pdf|epdf)/", "/doi/abs/", path, flags=re.IGNORECASE)
         if updated != path:
             rewrites.append("science_pdf_to_abs")
             return _rebuild(updated), rewrites
 
     # 6. SpringerLink: /content/pdf/10.xxxx/yyyy.pdf -> /article/10.xxxx/yyyy
-    if "link.springer.com" in host:
+    if _host_matches(host, "link.springer.com"):
         match = re.match(r"^/content/pdf/(10\.\d{4,9}/.+?)(?:\.pdf)?$", path, re.IGNORECASE)
         if match:
             rewrites.append("springer_pdf_to_article")
             return _rebuild(f"/article/{match.group(1)}"), rewrites
 
     # 7. Nature: /articles/<slug>.pdf -> /articles/<slug>
-    if "nature.com" in host and path.lower().endswith(".pdf") and "/articles/" in path:
+    if _host_matches(host, "nature.com") and path.lower().endswith(".pdf") and "/articles/" in path:
         rewrites.append("nature_strip_pdf")
         return _rebuild(path[:-4]), rewrites
 
     # 8. ScienceDirect: strip /pdfft
-    if "sciencedirect.com" in host and path.rstrip("/").lower().endswith("/pdfft"):
+    if _host_matches(host, "sciencedirect.com") and path.rstrip("/").lower().endswith("/pdfft"):
         updated = re.sub(r"/pdfft/?$", "", path, flags=re.IGNORECASE)
         rewrites.append("sciencedirect_strip_pdfft")
         return _rebuild(updated), rewrites
 
     # 9. Oxford University Press (academic.oup.com)
-    if "academic.oup.com" in host:
+    if _host_matches(host, "academic.oup.com"):
         adv_match = re.search(
             r"/advance-article-pdf/doi/(10\.\d{4,9}/.+?)(?:/\d+)?/[^/]+\.pdf$",
             path,
@@ -167,19 +177,19 @@ def canonicalize_article_url(url: str) -> tuple[str, list[str]]:
             return _rebuild(path[:-4]), rewrites
 
     # 10. MDPI: strip /pdf
-    if "mdpi.com" in host and path.rstrip("/").lower().endswith("/pdf"):
+    if _host_matches(host, "mdpi.com") and path.rstrip("/").lower().endswith("/pdf"):
         updated = re.sub(r"/pdf/?$", "", path, flags=re.IGNORECASE)
         rewrites.append("mdpi_strip_pdf")
         return _rebuild(updated), rewrites
 
     # 11. Frontiers: /pdf -> /full
-    if "frontiersin.org" in host and path.rstrip("/").lower().endswith("/pdf"):
+    if _host_matches(host, "frontiersin.org") and path.rstrip("/").lower().endswith("/pdf"):
         updated = re.sub(r"/pdf/?$", "/full", path, flags=re.IGNORECASE)
         rewrites.append("frontiers_pdf_to_full")
         return _rebuild(updated), rewrites
 
     # 12. Cell Press / Heliyon
-    if "cell.com" in host:
+    if _host_matches(host, "cell.com"):
         heliyon = re.match(r"^/heliyon/pdf/(S[^/.]+)\.pdf$", path, re.IGNORECASE)
         if heliyon:
             rewrites.append("cell_heliyon_pdf_to_fulltext")
@@ -189,7 +199,7 @@ def canonicalize_article_url(url: str) -> tuple[str, list[str]]:
             return _rebuild(path[:-4]), rewrites
 
     # 13. BioMedCentral: strip .pdf or /counter/pdf/<doi>.pdf
-    if "biomedcentral.com" in host:
+    if _host_matches(host, "biomedcentral.com"):
         counter = re.match(r"^/counter/pdf/(10\.\d{4,9}/.+?)(?:\.pdf)?$", path, re.IGNORECASE)
         if counter:
             rewrites.append("bmc_counter_pdf_to_articles")

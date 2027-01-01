@@ -6,9 +6,9 @@ import asyncio
 import time
 
 from ..config import ScraperConfig
-from ..errors import FetchError
+from ..errors import FetchError, UnsafeURLError
 from ..models import BackendStatus, FetchResult
-from ..url_safety import validate_public_url
+from ..url_safety import make_async_playwright_route_guard, validate_public_url
 
 
 class BrowserUseBackend:
@@ -38,6 +38,8 @@ class BrowserUseBackend:
             await session.start()
             try:
                 page = await session.get_current_page()
+                if hasattr(page, "route"):
+                    await page.route("**/*", make_async_playwright_route_guard())
                 await page.goto(url, wait_until="domcontentloaded", timeout=int(config.timeout_seconds * 1000))
                 if config.settle_ms > 0:
                     await page.wait_for_timeout(config.settle_ms)
@@ -50,6 +52,8 @@ class BrowserUseBackend:
         started = time.perf_counter()
         try:
             final_url, html = asyncio.run(_run())
+        except UnsafeURLError:
+            raise
         except Exception as exc:
             raise FetchError(f"browser-use fetch failed: {exc}") from exc
 

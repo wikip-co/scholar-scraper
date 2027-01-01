@@ -10,17 +10,34 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urljoin
 
-from bs4 import BeautifulSoup, Tag
+from bs4 import BeautifulSoup, Comment, Tag
 from markdownify import markdownify as md_convert
 from pypdf import PdfReader
 
+from .errors import ExtractionError
 from .models import ScrapeResult
 from .urls import extract_doi_from_url, extract_pmid_from_url, normalize_doi
 
+_SKIP_VISIBLE_TAGS = frozenset({"script", "style", "noscript", "svg"})
+
+
+def _visible_soup_text(soup: BeautifulSoup) -> str:
+    parts: list[str] = []
+    for node in soup.find_all(string=True):
+        if isinstance(node, Comment):
+            continue
+        if any(getattr(parent, "name", None) in _SKIP_VISIBLE_TAGS for parent in node.parents):
+            continue
+        text = str(node).strip()
+        if text:
+            parts.append(text)
+    return " ".join(parts)
+
 
 def publication_date(soup: BeautifulSoup) -> str:
-    # Limit visible matches to the header, before the bibliography and related articles.
-    visible = soup.get_text(" ", strip=True)
+    # Limit visible matches to the header, before the bibliography and related articles,
+    # skipping <script>/<style>/<noscript>/<svg> content.
+    visible = _visible_soup_text(soup)
     lead = visible[:6000]
     # Frontiers repeats its article history below the references, and may put
     # the acceptance date into citation_online_date.
@@ -162,21 +179,23 @@ def _extract_best_body_markdown(soup: BeautifulSoup, *, min_body_chars: int = 80
             if el.find_parent(["article", "main"]) is None:
                 el.decompose()
 
-    candidates: list[tuple[str, Tag]] = []
+    candidates: list[Tag] = []
+    seen_ids: set[int] = set()
     for selector in CONTENT_SELECTORS:
         for el in soup.select(selector):
-            candidates.append((selector, el))
+            el_id = id(el)
+            if el_id not in seen_ids:
+                seen_ids.add(el_id)
+                candidates.append(el)
 
     best_md = ""
     best_score = -10_000_000
-    for selector, el in candidates:
+    for el in candidates:
         md = html_fragment_to_markdown(str(el))
         score = _score_markdown(md)
-        if score > best_score:
+        if score > best_score or (score == best_score and len(md) > len(best_md)):
             best_md = md
             best_score = score
-        if selector in CONTENT_SELECTORS and len(md) >= min_body_chars and score > 0:
-            return md
 
     if best_md and len(best_md) >= min_body_chars:
         return best_md
@@ -265,8 +284,6 @@ def _extract_doi(soup: BeautifulSoup, final_url: str, requested_url: str) -> str
     # 3. DOM DOI elements outside bibliography sections
     for selector in ("[class*='doi']", "a[href*='doi.org/']"):
         for el in soup.select(selector):
-            if any(el.find_parent(css) is not None for css in ("ol.references",)):
-                continue
             # Skip elements nested inside reference lists
             in_bib = False
             for parent in el.parents:
@@ -381,17 +398,21 @@ def extract_from_pdf_bytes(
     url_rewrites: list[str] | None = None,
 ) -> ScrapeResult:
     """Extract structured article text and metadata from PDF bytes via pypdf."""
-    reader = PdfReader(io.BytesIO(pdf_bytes))
-    pages_text: list[str] = []
-    for idx, page in enumerate(reader.pages, start=1):
-        text = (page.extract_text() or "").strip()
-        if text:
-            pages_text.append(f"<!-- page {idx} -->\n{text}")
+    try:
+        reader = PdfReader(io.BytesIO(pdf_bytes))
+        pages_text: list[str] = []
+        for idx, page in enumerate(reader.pages, start=1):
+            text = (page.extract_text() or "").strip()
+            if text:
+                pages_text.append(f"<!-- page {idx} -->\n{text}")
+        meta: dict[str, Any] = reader.metadata or {}
+    except ExtractionError:
+        raise
+    except Exception as exc:
+        raise ExtractionError(f"PDF extraction failed: {exc}") from exc
 
     full_text = "\n\n".join(pages_text)
     head_text = "\n\n".join(pages_text[:3])
-
-    meta: dict[str, Any] = reader.metadata or {}
     title = normalize_whitespace(str(meta.get("/Title") or ""))
     if not title or _is_placeholder(title):
         # Fallback to first substantial line on page 1

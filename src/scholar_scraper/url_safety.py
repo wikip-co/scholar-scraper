@@ -77,3 +77,21 @@ def make_playwright_route_guard(
         route.continue_()
 
     return _guard
+
+
+def make_async_playwright_route_guard(
+    validator: Callable[[str], str] = validate_public_url,
+) -> Callable[[Any], Any]:
+    async def _guard(route: Any) -> None:
+        url = str(getattr(route.request, "url", "") or "")
+        if urlsplit(url).scheme.lower() in SAFE_INLINE_SCHEMES:
+            await route.continue_()
+            return
+        try:
+            validator(url)
+        except UnsafeURLError:
+            await route.abort("blockedbyclient")
+            return
+        await route.continue_()
+
+    return _guard

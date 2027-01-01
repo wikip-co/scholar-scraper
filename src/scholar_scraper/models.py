@@ -15,9 +15,12 @@ class FetchResult:
     content_type: str = ""
     duration_ms: float = 0.0
     metadata: dict[str, Any] = field(default_factory=dict)
+    raw_bytes: bytes = b""
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        payload = asdict(self)
+        payload.pop("raw_bytes", None)
+        return payload
 
 
 @dataclass(frozen=True, slots=True)

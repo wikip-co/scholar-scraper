@@ -12,7 +12,7 @@ from .config import ScraperConfig
 from .errors import ExtractionError
 from .models import ScrapeResult
 from .url_safety import public_urlopen, validate_public_url
-from .urls import extract_doi_from_url, normalize_doi
+from .urls import dois_match, extract_doi_from_url, normalize_doi
 from .validate import has_fatal_issue, title_match_score
 
 
@@ -54,7 +54,10 @@ def fetch_crossref_metadata(
         url = f"https://api.crossref.org/works/{quote(cleaned_doi, safe='')}"
         data = _fetch_json(url, user_agent=ua, timeout=min(config.timeout_seconds, 20.0))
         if data and isinstance(data.get("message"), dict):
-            return _normalize_crossref_work(data["message"])
+            normalized = _normalize_crossref_work(data["message"])
+            if not normalized.get("doi") or dois_match(cleaned_doi, normalized["doi"]):
+                return normalized
+            return None
 
     if title and len(title) >= 12:
         params = urlencode({"query.title": title, "rows": 5})
@@ -66,20 +69,31 @@ def fetch_crossref_metadata(
         for item in items:
             if not isinstance(item, dict):
                 continue
+            cand_doi = normalize_doi(str(item.get("DOI") or ""))
+            if cleaned_doi and cand_doi and not dois_match(cleaned_doi, cand_doi):
+                continue
             cand_titles = item.get("title") or []
-            cand_title = str(cand_titles[0]) if cand_titles else ""
-            score = title_match_score(title, cand_title)
+            cand_title = plain_title(str(cand_titles[0])) if cand_titles else ""
+            score = title_match_score(plain_title(title), cand_title)
             if score > best_score:
                 best_score = score
                 best_work = item
         if best_work is not None and best_score >= 0.90:
-            return _normalize_crossref_work(best_work)
+            normalized = _normalize_crossref_work(best_work)
+            if cleaned_doi and normalized.get("doi") and not dois_match(cleaned_doi, normalized["doi"]):
+                return None
+            return normalized
     return None
 
 
 def plain_title(value: str) -> str:
-    """Remove typography tags only. Unknown markup still reaches the metadata guard."""
-    return re.sub(r"</?(?:i|b|fc|fi|italic|bold)>", "", value, flags=re.I).strip()
+    """Remove attribute-less JATS/HTML typography tags only. Unknown markup still reaches the metadata guard."""
+    return re.sub(
+        r"</?(?:i|b|em|strong|sub|sup|u|small|sc|scp|fc|fi|italic|bold|underline|monospace|roman)>",
+        "",
+        value,
+        flags=re.I,
+    ).strip()
 
 
 def _normalize_crossref_work(work: dict[str, Any]) -> dict[str, Any]:
@@ -155,8 +169,17 @@ def _med_abstract(doi: str, title: str, config: ScraperConfig) -> dict[str, Any]
     abstract = " ".join(text.get_text().split())
     if len(abstract) < 300 or len(abstract)>12000 or abstract.endswith(("...", "…")):
         raise ExtractionError("Incomplete MED abstract")
-    return {"abstract": abstract, "pmid": str(result["id"]), "publication_types": types,
-            "title":result["title"], "doi":result["doi"], "source":"MED"}
+    pmcid_raw = str(result.get("pmcid") or "").strip().upper()
+    pmcid = pmcid_raw if re.fullmatch(r"PMC[0-9]+", pmcid_raw) else ""
+    return {
+        "abstract": abstract,
+        "pmid": str(result["id"]),
+        "pmcid": pmcid,
+        "publication_types": types,
+        "title": result["title"],
+        "doi": result["doi"],
+        "source": "MED",
+    }
 
 
 def registry_abstract(doi: str, title: str, url: str, config: ScraperConfig) -> dict[str, Any]:
@@ -175,15 +198,29 @@ def registry_abstract(doi: str, title: str, url: str, config: ScraperConfig) -> 
         if work.get("updates") or work.get("published_versions"):
             raise ExtractionError("Journal status requires review")
         med = _med_abstract(doi, title, config)
-        return {**work, "url":url, "abstract":med["abstract"], "retrieval_backend":"europe_pmc",
-                "retrieval_issues":["abstract_only"], "publication_types":med["publication_types"],
-                "external_metadata":{"crossref": work, "pubmed":med}}
+        return {
+            **work,
+            "url": url,
+            "abstract": med["abstract"],
+            "pmid": med["pmid"],
+            "pmcid": med["pmcid"],
+            "retrieval_backend": "europe_pmc",
+            "retrieval_issues": ["abstract_only"],
+            "publication_types": med["publication_types"],
+            "external_metadata": {"crossref": work, "pubmed": med},
+        }
     pubmed = fetch_pubmed_metadata(doi=doi, config=config) or {}
     if pubmed.get("doi", "").casefold() != doi.casefold():
         pubmed = {}
-    return {**work, "url": url, "retrieval_backend": "crossref", "retrieval_issues": ["abstract_only"],
-            "publication_types": pubmed.get("publication_types", []),
-            "external_metadata": {"crossref": work, "pubmed": pubmed}}
+    return {
+        **work,
+        "url": url,
+        "pmcid": pubmed.get("pmcid", ""),
+        "retrieval_backend": "crossref",
+        "retrieval_issues": ["abstract_only"],
+        "publication_types": pubmed.get("publication_types", []),
+        "external_metadata": {"crossref": work, "pubmed": pubmed},
+    }
 
 
 def fetch_pubmed_metadata(
@@ -199,6 +236,7 @@ def fetch_pubmed_metadata(
         extra["api_key"] = config.ncbi_api_key
 
     resolved_pmid = (pmid or "").strip()
+    searched_by_title = False
     if not resolved_pmid:
         term = ""
         cleaned_doi = normalize_doi(doi)
@@ -206,6 +244,7 @@ def fetch_pubmed_metadata(
             term = f"{cleaned_doi}[DOI]"
         elif title and len(title) >= 12:
             term = f'"{title}"[Title]'
+            searched_by_title = True
         if not term:
             return None
         search_url = f"{base}/esearch.fcgi?{urlencode({'db': 'pubmed', 'retmode': 'json', 'term': term, **extra})}"
@@ -224,7 +263,10 @@ def fetch_pubmed_metadata(
     ids = {item.get("idtype"): str(item.get("value") or "").strip()
            for item in record.get("articleids") or [] if isinstance(item, dict)}
     registry_doi = normalize_doi(ids.get("doi", ""))
-    if doi and registry_doi and registry_doi.casefold() != normalize_doi(doi).casefold():
+    if doi and registry_doi and not dois_match(doi, registry_doi):
+        return None
+    record_title = plain_title(str(record.get("title") or "").rstrip(".").strip())
+    if searched_by_title and title and record_title and title_match_score(plain_title(title), record_title) < 0.85:
         return None
     pmcid = ids.get("pmc", "").upper()
     authors = [
@@ -237,7 +279,7 @@ def fetch_pubmed_metadata(
         "pmid": resolved_pmid,
         "doi": registry_doi,
         "pmcid": pmcid if re.fullmatch(r"PMC[0-9]+", pmcid) else "",
-        "title": str(record.get("title") or "").rstrip(".").strip(),
+        "title": record_title,
         "authors": authors,
         "journal": str(record.get("fulljournalname") or record.get("source") or "").strip(),
         "pub_date": str(record.get("pubdate") or "").strip(),
@@ -289,6 +331,8 @@ def enrich_scrape_result(result: ScrapeResult, *, config: ScraperConfig) -> Scra
         return result
 
     crossref = fetch_crossref_metadata(doi=result.doi, title=result.title, config=config)
+    if crossref and result.doi and crossref.get("doi") and not dois_match(result.doi, crossref["doi"]):
+        crossref = None
     if crossref:
         result.external_metadata["crossref"] = crossref
         # PDF first lines often identify the institution. Require both the DOI and
@@ -329,6 +373,8 @@ def enrich_scrape_result(result: ScrapeResult, *, config: ScraperConfig) -> Scra
         title=result.title,
         config=config,
     )
+    if pubmed and result.doi and pubmed.get("doi") and not dois_match(result.doi, pubmed["doi"]):
+        pubmed = None
     if pubmed:
         result.external_metadata["pubmed"] = pubmed
         if not result.pmid and pubmed.get("pmid"):

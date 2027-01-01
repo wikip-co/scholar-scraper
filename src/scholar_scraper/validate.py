@@ -92,6 +92,17 @@ def _is_invalid_title(title: str) -> bool:
     return len(cleaned) < 4 or cleaned.lower() in _INVALID_TITLES or bool(_INVALID_TITLE_RE.search(cleaned))
 
 
+_HEAD_OR_SCRIPT_RE = re.compile(
+    r"<(?:head|script|style|noscript)\b[^>]*>.*?</(?:head|script|style|noscript)>",
+    re.IGNORECASE | re.DOTALL,
+)
+_CAPTCHA_INTERSTITIAL_RE = re.compile(
+    r"recaptchachallengepageui|recaptcha/challengepage|px-captcha|captcha\s+verification|"
+    r"class=[\"'][^\"']*(?:g-recaptcha|h-captcha|px-captcha)[^\"']*[\"']",
+    re.IGNORECASE,
+)
+
+
 def detect_extraction_issues(
     result: ScrapeResult,
     *,
@@ -104,19 +115,44 @@ def detect_extraction_issues(
     title = (result.title or "").strip()
     body = (result.body_markdown or "").strip()
     abstract = (result.abstract or "").strip()
+    invalid_title = _is_invalid_title(title)
+    has_substantial_body = len(body) >= min_body_chars and not invalid_title
 
     if not body and not abstract and not title:
         issues.append("empty_document")
 
-    if _is_invalid_title(title):
+    if invalid_title:
         issues.append("invalid_title")
 
-    sample = "\n".join([title, raw_sample[:12000], body[:4000]])
+    visible_sample = "\n".join([title, body[:4000]])
+    raw_window = raw_sample[:12000]
+    raw_body_markup = _HEAD_OR_SCRIPT_RE.sub(" ", raw_sample[:24000])[:12000]
+    full_sample = "\n".join([title, raw_window, body[:4000]])
+
     for code, pattern in _CHALLENGE_PATTERNS:
-        if pattern.search(sample):
-            # Only treat publisher_error_page as fatal when body is short (avoid false positive on long articles)
-            if code == "publisher_error_page" and len(body) >= min_body_chars:
+        if code == "captcha_page":
+            # Legitimate full-text articles frequently load passive reCAPTCHA/hCaptcha
+            # scripts in <head> or feedback widgets. Only flag captcha_page when the
+            # extracted article body is missing/short (or title is invalid) AND captcha
+            # markup/text appears in visible/body content or explicit challenge containers.
+            if has_substantial_body:
                 continue
+            captcha_sample = "\n".join([title, raw_body_markup, body[:4000]])
+            if pattern.search(captcha_sample) or _CAPTCHA_INTERSTITIAL_RE.search(raw_window):
+                issues.append(code)
+            continue
+
+        if code == "publisher_error_page":
+            if has_substantial_body:
+                continue
+            if pattern.search(full_sample):
+                issues.append(code)
+            continue
+
+        # For robot_page / challenge_page: avoid matching passive <head>/<script> strings
+        # when we already extracted a valid full-text article.
+        target_sample = visible_sample if has_substantial_body else full_sample
+        if pattern.search(target_sample):
             issues.append(code)
 
     # Check requested URL DOI vs extracted DOI consistency

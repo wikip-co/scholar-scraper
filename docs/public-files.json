@@ -9,9 +9,9 @@
   "lat.md/lat.md": "5fbb7a5f33ee518526705a9188e72f38d8edb529641f56d36eafd04c25cbe5e1",
   "lat.md/operation.md": "4a333ae787950098a15fab7d99812d9c9ca4e14b51a24e42f1cf647edf226c34",
   "src/scholar_scraper/cli.py": "c4d2abe8addc87939cf987c4824b9c2fe866de24c4dfc615577270023ab39ae1",
-  "src/scholar_scraper/enrich.py": "f0eb775c7a83511cfe82afab11138d93c6c37e452caa3daa6fdcb931e7555019",
-  "src/scholar_scraper/extract.py": "8b04646a440489e66c8ab9b6d555416927db57db784ac5a86718a8c2dfb6adcb",
-  "src/scholar_scraper/pipeline.py": "1fbb32cbafd3443c5542459a9ad644bc8f87fd5626582f3e01ce101dee0f7964",
-  "src/scholar_scraper/validate.py": "e72d1ac7e2dba0b02c11836e1c64e68b473fba5be1a64182c46bdcf14f4ee706",
+  "src/scholar_scraper/enrich.py": "2568e033f3015ac107e56d971c28f184d379e4f1a1c88f6d531259bd65178859",
+  "src/scholar_scraper/extract.py": "7b88007543e80d069fe188a21331dd308d7b28270d67f7dc5635d833377ef943",
+  "src/scholar_scraper/pipeline.py": "87f2662662d38e0a18c0ee8723887edff2cf371ae721e1d793c540f10e3ccfe8",
+  "src/scholar_scraper/validate.py": "38a7fc65386afe42086ee62d0a1c1b6dd6cda46f8fa74709771b671fd0599323",
   "tests/test_pipeline.py": "17507040326c3dc7d37ab1076d2b4226f133202fb5d1889fde4579c51bcffa13"
 }

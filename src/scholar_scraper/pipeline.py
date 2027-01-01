@@ -126,8 +126,19 @@ def scrape_article(
             )
         return result
 
-    def pdf_result(location: str) -> ScrapeResult:
-        if not location.startswith(("http://", "https://")):
+    def pdf_result(location: str, *, prefetched_bytes: bytes | None = None) -> ScrapeResult:
+        if prefetched_bytes is not None:
+            if not prefetched_bytes.startswith(b"%PDF-"):
+                raise FetchError(f"Expected PDF bytes from {location}")
+            result = extract_from_pdf_bytes(
+                prefetched_bytes,
+                requested_url=source,
+                canonical_url=canonical_url,
+                final_url=location,
+                backend="remote_pdf",
+                url_rewrites=url_rewrites,
+            )
+        elif not location.startswith(("http://", "https://")):
             result = extract_from_pdf_file(location)
         else:
             try:
@@ -165,11 +176,16 @@ def scrape_article(
         attachment = False
         try:
             fetched = backend.fetch(canonical_url, cfg)
-            if (fetched.content_type.lower().startswith("application/pdf")
-                    or fetched.html.startswith("%PDF-")):
+            if (
+                fetched.content_type.lower().startswith("application/pdf")
+                or fetched.html.startswith("%PDF-")
+                or fetched.raw_bytes.startswith(b"%PDF-")
+            ):
                 attachment = True
                 # Avoid navigating the interactive browser to a known attachment.
                 validate_public_url(fetched.final_url)
+                if fetched.raw_bytes:
+                    return pdf_result(fetched.final_url, prefetched_bytes=fetched.raw_bytes)
                 return pdf_result(fetched.final_url)
             candidate = extract_from_html(
                 fetched.html,
@@ -203,6 +219,8 @@ def scrape_article(
                 break
         except Exception as exc:
             if attachment:
+                if isinstance(exc, ExtractionError):
+                    raise
                 raise FetchError("PDF attachment could not be extracted") from exc
             elapsed_ms = round((time.perf_counter() - started) * 1000.0, 2)
             attempts.append(
