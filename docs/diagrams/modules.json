@@ -43,37 +43,37 @@
       "id": "n2",
       "label": "backends",
       "icon": "digitalocean.network.Domain",
-      "description": "Access article pages"
+      "description": "Guarded HTTP & browsers"
     },
     {
       "id": "n3",
       "label": "extract.py",
       "icon": "programming.flowchart.Document",
-      "description": "Parse article fields"
+      "description": "Best container & PDF parse"
     },
     {
       "id": "n4",
       "label": "validate.py",
       "icon": "azure.general.GlobeSuccess",
-      "description": "Check source identity"
+      "description": "Body-gated issue checks"
     },
     {
       "id": "n5",
       "label": "enrich.py",
       "icon": "azure.general.Search",
-      "description": "Fill metadata"
+      "description": "DOI-guarded enrichment"
     },
     {
       "id": "n6",
       "label": "urls.py",
       "icon": "ibm.general.TransformationConnectivity",
-      "description": "Normalize links"
+      "description": "Exact-host URL rules"
     },
     {
       "id": "n7",
       "label": "url_safety.py",
       "icon": "azure.general.GlobeSuccess",
-      "description": "Restrict request targets"
+      "description": "Per-hop & route guards"
     }
   ],
   "edges": [
@@ -103,6 +103,10 @@
     },
     {
       "from": "n1",
+      "to": "n7"
+    },
+    {
+      "from": "n2",
       "to": "n7"
     },
     {

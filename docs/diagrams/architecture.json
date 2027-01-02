@@ -31,13 +31,13 @@
       "id": "n0",
       "label": "Article URL",
       "icon": "digitalocean.network.Domain",
-      "description": "Select a paper"
+      "description": "Exact-host canonicalize"
     },
     {
       "id": "n1",
       "label": "URL safety",
       "icon": "azure.general.GlobeSuccess",
-      "description": "Check retrieval target"
+      "description": "Per-hop & route SSRF guards"
     },
     {
       "id": "n2",
@@ -49,31 +49,31 @@
       "id": "n3",
       "label": "HTTP",
       "icon": "digitalocean.network.Domain",
-      "description": "Request article page"
+      "description": "25 MB cap & raw PDF bytes"
     },
     {
       "id": "n4",
-      "label": "Browse",
+      "label": "Browser adapters",
       "icon": "ibm.user.Browser",
-      "description": "Read rendered content"
+      "description": "Route-guarded sessions"
     },
     {
       "id": "n5",
       "label": "Text extraction",
       "icon": "programming.flowchart.Document",
-      "description": "Recover article fields"
+      "description": "Best container or PDF"
     },
     {
       "id": "n6",
       "label": "Metadata enrichment",
       "icon": "azure.general.Search",
-      "description": "Resolve citation data"
+      "description": "DOI-guarded registries"
     },
     {
       "id": "n7",
       "label": "Validation",
       "icon": "azure.general.GlobeSuccess",
-      "description": "Check article identity"
+      "description": "Body-gated challenge checks"
     },
     {
       "id": "n8",

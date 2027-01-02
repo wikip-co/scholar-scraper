@@ -1,12 +1,12 @@
 flowchart TB
-    n0(["Check and normalize URL"])
+    n0(["Canonicalize and check URL"])
     n1{"Safe target?"}
     n2(["Reject unsafe URL"])
-    n3["Fetch through selected backend"]
-    n4["Extract title and body"]
-    n5["Check retrieval issues"]
+    n3["Fetch with per-hop SSRF & 25 MB cap"]
+    n4["Extract best container or raw PDF"]
+    n5["Body-gated challenge & DOI checks"]
     n6(["Return accepted article"])
-    n7(["Try next or report failure"])
+    n7(["Try next backend or report failure"])
     n0 --> n1
     n1 -->|No| n2
     n1 -->|Yes| n3
